@@ -23,7 +23,6 @@ from app.domain.enums import (
     CollectionOrigin,
     DateBasis,
     MediaType,
-    OfferType,
 )
 
 COLLECTION_SORT_MODES = (
@@ -40,7 +39,9 @@ class Collection(UuidPrimaryKeyMixin, TimestampMixin, Base):
     """A provider catalog slice with explicit provenance and date basis.
 
     ``offer_types`` is a JSON array (the PostgreSQL DDL uses ``TEXT[]``) to keep
-    the metadata portable across SQLite and PostgreSQL.
+    the metadata portable across SQLite and PostgreSQL. An empty array means "no
+    restriction": the collection is already scoped by package, and a provider is
+    not necessarily a subscription.
     """
 
     __tablename__ = "collection"
@@ -79,9 +80,7 @@ class Collection(UuidPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     source_collection_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    offer_types: Mapped[Any] = mapped_column(
-        JSON, nullable=False, default=lambda: [OfferType.FLATRATE.value]
-    )
+    offer_types: Mapped[Any] = mapped_column(JSON, nullable=False, default=list)
     filters: Mapped[Any] = mapped_column(JSON, nullable=False, default=dict)
     quality_flags: Mapped[Any] = mapped_column(JSON, nullable=False, default=dict)
     sort_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="SOURCE_ORDER")

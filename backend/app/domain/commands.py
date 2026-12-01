@@ -257,7 +257,7 @@ class ProviderCreateIn(BaseModel):
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
     name: str = Field(min_length=2, max_length=200)
-    kind: Literal["SVOD", "TVOD", "AVOD", "TVE", "STORE", "CINEMA", "CHANNEL"] = "SVOD"
+    kind: Literal["SVOD", "TVOD", "AVOD", "TVE", "STORE", "CINEMA", "CHANNEL"] | None = None
     logo_url: str | None = Field(default=None, max_length=500)
     website_url: str | None = Field(default=None, max_length=500)
     tmdb_movie_id: str | None = Field(default=None, max_length=64)

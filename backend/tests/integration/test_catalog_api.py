@@ -51,7 +51,7 @@ def test_providers_list_includes_tmdb_mapping(client, admin, seeded) -> None:
     response = client.get("/api/providers")
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 12
+    assert body["total"] == 16
     netflix = next(item for item in body["items"] if item["slug"] == "netflix")
     assert netflix["tmdb_provider_id"] == "8"
     assert netflix["collections_count"] == 2
@@ -101,7 +101,7 @@ def test_collection_detail_without_snapshot(client, admin, seeded) -> None:
 def test_dashboard_reports_alerts(client, admin, seeded) -> None:
     body = client.get("/api/dashboard").json()
     assert body["counters"]["collections"] == 23
-    assert body["counters"]["providers"] == 12
+    assert body["counters"]["providers"] == 16
     # Only the contract-gated JustWatch Partner API stays disabled: the public
     # endpoint source is active (phase-8 spec).
     assert body["counters"]["sources_disabled"] == 1
@@ -115,7 +115,7 @@ def test_seed_is_idempotent(client, admin, seeded) -> None:
     from app.services.seed import seed_reference_data
 
     assert seed_reference_data(include_collections=True) == 0
-    assert client.get("/api/providers").json()["total"] == 12
+    assert client.get("/api/providers").json()["total"] == 16
     assert client.get("/api/collections").json()["total"] == 23
     netflix = next(
         item for item in client.get("/api/providers").json()["items"] if item["slug"] == "netflix"

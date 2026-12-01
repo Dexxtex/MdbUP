@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import respx
 from sqlalchemy import func, select
 
-from app.db.models import Collection, ProviderMapping
+from app.db.models import Collection, Provider, ProviderMapping
 from app.db.session import session_scope
 from app.repositories import sources as sources_repo
 from app.services import justwatch_collections
@@ -32,7 +34,7 @@ _PACKAGES = [
         "clearName": "Disney Plus",
         "monetizationTypes": ["FLATRATE"],
     },
-    # Verified, but without FLATRATE: reported, never given a catalog.
+    # Verified, without FLATRATE: it now gets collections like everybody else.
     {
         "shortName": "wki",
         "technicalName": "wuaki",
@@ -44,8 +46,103 @@ _PACKAGES = [
 ]
 
 
+#: Measured catalogue-side profile per package, one entry per title.
+_PROFILE = {
+    "nfx": ("FLATRATE", "FLATRATE"),
+    "prv": ("FLATRATE", "FLATRATE", "FREE"),
+    "dnp": ("FLATRATE",),
+    "wki": ("RENT", "RENT", "BUY"),
+}
+
+
+# The four marketplaces added on 2026-11-30: declared capability and top-100
+# measured sample per package.
+_MARKETPLACE_PACKAGES = [
+    {
+        "shortName": "amz",
+        "technicalName": "amazon",
+        "clearName": "Amazon Video",
+        "monetizationTypes": ["BUY", "RENT"],
+    },
+    {
+        "shortName": "itu",
+        "technicalName": "itunes",
+        "clearName": "Apple TV Store",
+        "monetizationTypes": ["BUY", "FLATRATE", "FREE", "RENT"],
+    },
+    {
+        "shortName": "chi",
+        "technicalName": "chili",
+        "clearName": "CHILI",
+        "monetizationTypes": ["BUY", "RENT"],
+    },
+    {
+        "shortName": "plx",
+        "technicalName": "plex",
+        "clearName": "Plex",
+        "monetizationTypes": ["ADS", "RENT"],
+    },
+]
+
+_MARKETPLACE_PROFILES = {
+    "amz": ("BUY", "BUY", "RENT"),
+    "itu": ("BUY", "RENT"),
+    "chi": ("RENT", "RENT", "BUY"),
+    "plx": ("ADS",),
+}
+
+
+def _profile_payload(packages: list[str]) -> dict:
+    short_name = packages[0] if packages else ""
+    types = _PROFILE.get(short_name, ())
+    edges = [
+        {
+            "node": {
+                "id": f"{short_name}-{index}",
+                "objectType": "MOVIE",
+                "content": {
+                    "title": f"{short_name} title {index}",
+                    "originalReleaseYear": 2020,
+                    "fullPath": f"/it/movie/{short_name}-{index}",
+                    "runtime": 100,
+                    "externalIds": {"imdbId": None, "tmdbId": 1000 + index},
+                },
+                "offers": [
+                    {
+                        "monetizationType": monetization,
+                        "presentationType": "HD",
+                        "standardWebURL": "https://example.invalid/watch",
+                        "package": {"clearName": short_name, "shortName": short_name},
+                    }
+                ],
+            }
+        }
+        for index, monetization in enumerate(types)
+    ]
+    return {
+        "data": {
+            "popularTitles": {
+                "totalCount": len(edges),
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "edges": edges,
+            }
+        }
+    }
+
+
 def _mock_packages() -> None:
-    respx.post(BASE).mock(return_value=httpx.Response(200, json={"data": {"packages": _PACKAGES}}))
+    """Answer both calls the sync makes: the package list and the profile page."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode() or "{}")
+        query = str(payload.get("query") or "")
+        variables = payload.get("variables") or {}
+        if "popularTitles" in query:
+            packages = (variables.get("filter") or {}).get("packages") or []
+            return httpx.Response(200, json=_profile_payload([str(value) for value in packages]))
+        return httpx.Response(200, json={"data": {"packages": _PACKAGES}})
+
+    respx.post(BASE).mock(side_effect=handler)
 
 
 @respx.mock
@@ -54,12 +151,12 @@ def test_sync_creates_mappings_and_collections(db, seeded, app_settings) -> None
     with session_scope() as session:
         outcome = justwatch_collections.sync_collections(session, app_settings)
 
-    # Four packages verify (shortName + technicalName) in this mock: three with
-    # FLATRATE plus Rakuten, which is reported but gets no collections.
+    # Four packages verify (shortName + technicalName), Rakuten included: the
+    # old "no FLATRATE -> no collections" rule is gone.
     assert outcome.mappings == 4
-    assert outcome.collections_created == 3 * 8
+    assert outcome.collections_created == 4 * 8
     assert outcome.collections_updated == 0
-    assert outcome.skipped_providers == ("wki",)
+    assert outcome.skipped_providers == ()
     assert "zzz" in outcome.unmapped_packages
 
     with session_scope() as session:
@@ -95,7 +192,7 @@ def test_sync_creates_mappings_and_collections(db, seeded, app_settings) -> None
         justwatch = session.scalars(
             select(Collection).where(Collection.slug.like("%-justwatch%"))
         ).all()
-        assert len(justwatch) == 3 * 8
+        assert len(justwatch) == 4 * 8
         netflix = next(c for c in justwatch if c.slug == "netflix-movie-justwatch")
         assert netflix.source_collection_key == "nfx:MOVIE"
         assert netflix.filters["packages"] == ["nfx"]
@@ -105,6 +202,15 @@ def test_sync_creates_mappings_and_collections(db, seeded, app_settings) -> None
         chart = next(c for c in justwatch if c.slug == "netflix-movie-justwatch-chart")
         assert chart.kind == "CHART"
         assert chart.source_collection_key == "chart:nfx:MOVIE"
+        # The measured profile lands on the collection, biggest catalog first.
+        assert netflix.offer_types == ["FLATRATE"]
+        prime = next(c for c in justwatch if c.slug == "prime-video-movie-justwatch")
+        assert prime.offer_types == ["FLATRATE", "FREE"]
+        rakuten = next(c for c in justwatch if c.slug == "rakuten-tv-movie-justwatch")
+        # Measured order first (RENT, BUY), declared capability appended (ADS):
+        # the top-100 sample cannot see a tail-only type.
+        assert rakuten.offer_types == ["RENT", "BUY", "ADS"]
+        assert rakuten.filters["offer_types"] == ["RENT", "BUY", "ADS"]
 
 
 @respx.mock
@@ -115,14 +221,14 @@ def test_sync_is_idempotent(db, seeded, app_settings) -> None:
     with session_scope() as session:
         second = justwatch_collections.sync_collections(session, app_settings)
 
-    assert first.collections_created == 24
+    assert first.collections_created == 32
     assert second.collections_created == 0
-    assert second.collections_updated == 24
+    assert second.collections_updated == 32
     with session_scope() as session:
         total = session.scalar(
             select(func.count()).select_from(Collection).where(Collection.slug.like("%-justwatch%"))
         )
-        assert total == 24
+        assert total == 32
 
 
 @respx.mock
@@ -212,7 +318,7 @@ def test_sync_keeps_existing_snapshots_and_last_valid_pointer(db, seeded, app_se
     with session_scope() as session:
         outcome = justwatch_collections.sync_collections(session, app_settings)
 
-    assert outcome.collections_updated == 24
+    assert outcome.collections_updated == 32
     with session_scope() as session:
         netflix = session.scalar(
             select(Collection).where(Collection.slug == "netflix-movie-justwatch")
@@ -227,3 +333,95 @@ def test_sync_keeps_existing_snapshots_and_last_valid_pointer(db, seeded, app_se
             .where(CollectionSnapshot.collection_id == netflix.id)
         )
         assert count == 1
+
+
+@respx.mock
+def test_sync_covers_the_four_marketplaces(db, seeded, app_settings) -> None:
+    """amz/itu/chi/plx: mapping, collezioni, unione misurato+dichiarato, kind.
+
+    The measured profile is a top-100 sample, so the declared capability fills
+    the tail types the sample cannot see (itu: FLATRATE/FREE declared, zero in
+    the sample). The measured order decides which type leads.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode() or "{}")
+        query = str(payload.get("query") or "")
+        if "popularTitles" in query:
+            flt = (payload.get("variables") or {}).get("filter") or {}
+            short = (flt.get("packages") or [""])[0]
+            types = _MARKETPLACE_PROFILES.get(short, ())
+            edges = [
+                {
+                    "node": {
+                        "id": f"{short}-{index}",
+                        "objectType": "MOVIE",
+                        "content": {
+                            "title": f"{short} title {index}",
+                            "originalReleaseYear": 2020,
+                            "fullPath": f"/it/movie/{short}-{index}",
+                            "runtime": 100,
+                            "externalIds": {"imdbId": None, "tmdbId": 1000 + index},
+                        },
+                        "offers": [
+                            {
+                                "monetizationType": monetization,
+                                "presentationType": "HD",
+                                "standardWebURL": "https://example.invalid/watch",
+                                "package": {"clearName": short, "shortName": short},
+                            }
+                        ],
+                    }
+                }
+                for index, monetization in enumerate(types)
+            ]
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "popularTitles": {
+                            "totalCount": len(edges),
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "edges": edges,
+                        }
+                    }
+                },
+            )
+        return httpx.Response(200, json={"data": {"packages": _MARKETPLACE_PACKAGES}})
+
+    respx.post(BASE).mock(side_effect=handler)
+    with session_scope() as session:
+        outcome = justwatch_collections.sync_collections(
+            session,
+            app_settings,
+            provider_slugs=["amazon-video", "apple-tv-store", "chili", "plex"],
+        )
+
+    assert outcome.mappings == 4
+    assert outcome.collections_created == 4 * 8
+    assert outcome.skipped_providers == ()
+    assert outcome.unverified_providers == ()
+    with session_scope() as session:
+
+        def offer_types(slug: str, media: str) -> list:
+            row = session.scalar(
+                select(Collection).where(Collection.slug == f"{slug}-{media}-justwatch")
+            )
+            assert row is not None, f"{slug}-{media} mancante"
+            return list(row.offer_types)
+
+        def kind_of(slug: str) -> str:
+            row = session.scalar(select(Provider).where(Provider.slug == slug))
+            assert row is not None
+            return row.kind
+
+        # Measured order first, declared capability appended.
+        assert offer_types("amazon-video", "movie") == ["BUY", "RENT"]
+        assert offer_types("apple-tv-store", "movie") == ["BUY", "RENT", "FLATRATE", "FREE"]
+        assert offer_types("chili", "movie") == ["RENT", "BUY"]
+        assert offer_types("plex", "movie") == ["ADS", "RENT"]
+        # The sync re-derives the payment model from the measured profile.
+        assert kind_of("amazon-video") == "TVOD"
+        assert kind_of("apple-tv-store") == "TVOD"
+        assert kind_of("chili") == "TVOD"
+        assert kind_of("plex") == "AVOD"

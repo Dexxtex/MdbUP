@@ -153,6 +153,17 @@ def _justwatch_candidates(
         cache_max_entries=settings.justwatch_cache_max_entries,
     )
     try:
+        # Coverage gate: ``packages`` returns a fallback set even for countries
+        # with no locale, so the endpoint's own locale list decides. One cached
+        # call; without it, 111 ISO codes would show 5 phantom providers each.
+        covered = client.list_locale_countries()
+        if country.upper() not in covered:
+            return [], SourceDiscovery(
+                "justwatch",
+                "UNSUPPORTED_COUNTRY",
+                "JustWatch non copre questo paese.",
+                0,
+            )
         packages = client.list_packages(country)
     except JustWatchError as exc:
         logger.warning("provider_catalog_justwatch_failed", error=type(exc).__name__)

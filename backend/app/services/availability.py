@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Collection, CollectionSnapshot, SnapshotItem
 from app.domain.enums import CollectionKind, OfferType
+from app.domain.monetization import primary_offer_type
 from app.repositories import availability as availability_repo
 
 
@@ -39,13 +40,20 @@ def backfill_from_snapshots(db: Session) -> BackfillOutcome:
         collection = db.get(Collection, snapshot.collection_id)
         if collection is None or collection.kind == CollectionKind.RECENTLY_ADDED.value:
             continue
-        offer_type = str((collection.offer_types or [OfferType.FLATRATE.value])[0])
+        preferred = [str(value).upper() for value in (collection.offer_types or [])]
         snapshot_items = db.scalars(
             select(SnapshotItem).where(SnapshotItem.snapshot_id == snapshot.id)
         ).all()
         for item in snapshot_items:
             if item.media_id is None:
                 continue
+            # The snapshot item keeps the connector payload, which carries the
+            # title's own offer types: a backfilled row must not be filed as
+            # flatrate just because the collection used to default to it. Old
+            # payloads without the field keep the historical FLATRATE answer.
+            payload = item.source_payload or {}
+            observed = payload.get("_offer_types") or payload.get("offer_types") or ()
+            offer_type = primary_offer_type(observed, preferred) or OfferType.FLATRATE.value
             items += 1
             availability_repo.upsert_observed(
                 db,

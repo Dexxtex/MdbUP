@@ -97,18 +97,13 @@ test("crea una collezione JustWatch CATALOG e ne verifica la preview source-only
   await expect(page.getByTestId("media-type-MOVIE")).toHaveAttribute("aria-pressed", "true");
   await page.locator("#collection-kind").selectOption("CATALOG");
 
-  // Il builder JustWatch espone la modalità flatrate (default) e "tutte".
-  await expect(page.getByTestId("justwatch-offer-flatrate")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await page.getByTestId("justwatch-offer-all").click();
-  await page.getByTestId("justwatch-offer-flatrate").click();
+  // Nessuna scelta di tipo offerta: il profilo di pagamento è del provider.
+  await expect(page.getByTestId("justwatch-offer-flatrate")).toHaveCount(0);
+  await expect(page.getByTestId("justwatch-offer-all")).toHaveCount(0);
 
   const criteria = page.getByTestId("collection-criteria-preview");
   await expect(criteria).toContainText("JustWatch");
   await expect(criteria).toContainText(PROVIDER_APPLE_TV.name);
-  await expect(criteria).toContainText("Flatrate");
 
   await page.locator("#collection-name").fill(CREATED_NAME);
   await page.locator("#collection-slug").fill(CREATED_SLUG);
@@ -124,12 +119,13 @@ test("crea una collezione JustWatch CATALOG e ne verifica la preview source-only
     kind: "CATALOG",
     name: CREATED_NAME,
     slug: CREATED_SLUG,
-    offer_types: ["FLATRATE"],
     monetization_type: "FLATRATE",
     genre_ids: [],
     is_active: true,
   });
   const payload = creates[0].body as Record<string, unknown>;
+  // I tipi di offerta non arrivano dalla UI: li deriva il backend dal provider.
+  expect(payload).not.toHaveProperty("offer_types");
   for (const field of TMDB_ONLY_FIELDS) {
     expect(payload).not.toHaveProperty(field);
   }

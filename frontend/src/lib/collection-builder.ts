@@ -43,7 +43,6 @@ export function builderProvenanceLabel(
 export interface CollectionBuilderInput {
   sourceKey: BuilderSource;
   combineMode?: CombineMode;
-  justWatchOfferMode?: "FLATRATE" | "ALL";
   providerId: string;
   mediaType: MediaType;
   kind: CollectionKind;
@@ -101,11 +100,15 @@ export function buildCollectionPayload(input: CollectionBuilderInput): Collectio
   }
 
   if (input.sourceKey === "justwatch") {
+    // No offer types from the UI: the backend derives them from the provider's
+    // measured payment profile (a store is not a subscription). Sending an
+    // explicit list here was the old "Flatrate / Tutte le offerte" toggle.
     return {
       ...identity,
       source_key: "justwatch",
-      offer_types: input.justWatchOfferMode === "ALL" ? [] : [input.offerType],
-      monetization_type: input.offerType,
+      // Shared payload schema: required, but the JustWatch path ignores it and
+      // derives the allowed types from the provider's measured profile.
+      monetization_type: "FLATRATE",
       genre_ids: [],
       year_from: optionalNumber(input.yearFrom),
       year_to: optionalNumber(input.yearTo),

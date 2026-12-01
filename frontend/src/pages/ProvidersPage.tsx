@@ -11,7 +11,6 @@ import type {
   Provider,
   ProviderCandidate,
   ProviderCreatePayload,
-  OfferType,
 } from "../api/types";
 import { CountrySelect } from "../components/ui/country-select";
 import { DataTable, type Column } from "../components/ui/data-table";
@@ -27,7 +26,6 @@ import {
   Field,
   Input,
   PageHeader,
-  Select,
   ToggleChip,
 } from "../components/ui/primitives";
 import { StatusPill } from "../components/ui/status-pill";
@@ -51,56 +49,6 @@ const KNOWN_PROVIDERS = [
   "NOW",
   "Mediaset Infinity",
   "RaiPlay",
-];
-
-const PROVIDER_KINDS: {
-  value: ProviderCreatePayload["kind"];
-  label: string;
-  description: string;
-}[] = [
-  {
-    value: "SVOD",
-    label: "SVOD — Abbonamento",
-    description: "Accesso incluso in un abbonamento mensile o annuale.",
-  },
-  {
-    value: "TVOD",
-    label: "TVOD — Noleggio/acquisto singolo",
-    description: "Paghi solo il titolo che noleggi o acquisti.",
-  },
-  {
-    value: "AVOD",
-    label: "AVOD — Gratuito con pubblicità",
-    description: "Catalogo gratuito finanziato dalla pubblicità.",
-  },
-  {
-    value: "TVE",
-    label: "TVE — TV Everywhere",
-    description: "Accesso tramite l’abbonamento TV o pay-TV.",
-  },
-  {
-    value: "STORE",
-    label: "STORE — Negozio digitale",
-    description: "Negozio di film e serie in acquisto.",
-  },
-  {
-    value: "CINEMA",
-    label: "CINEMA — Sala/catena",
-    description: "Programmazione cinematografica, non streaming.",
-  },
-  {
-    value: "CHANNEL",
-    label: "CHANNEL — Canale/add-on",
-    description: "Canale lineare o canale aggiuntivo di una piattaforma.",
-  },
-];
-
-const OFFER_OPTIONS: { value: OfferType; label: string; description: string }[] = [
-  { value: "FLATRATE", label: "FLATRATE", description: "Incluso nell’abbonamento." },
-  { value: "RENT", label: "RENT", description: "Noleggio del singolo titolo." },
-  { value: "BUY", label: "BUY", description: "Acquisto definitivo del titolo." },
-  { value: "ADS", label: "ADS", description: "Visione gratuita con pubblicità." },
-  { value: "FREE", label: "FREE", description: "Gratuito senza acquisto." },
 ];
 
 const PROVIDER_SOURCE_ORDER = ["tmdb", "justwatch", "tvdb"] as const;
@@ -462,14 +410,16 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
   >({
     slug: "",
     name: "",
-    kind: "SVOD",
     tmdb_movie_id: "",
     tmdb_tv_id: "",
     justwatch_short_name: "",
     justwatch_technical_name: "",
     tvdb_company_id: "",
   });
-  const [offers, setOffers] = useState<OfferType[]>(["FLATRATE"]);
+  // Declared JustWatch types of the chosen catalog entry. They are only a
+  // starting point: the backend derives the payment model from them and the
+  // justwatch-collections sync replaces it with the measured profile.
+  const [offers, setOffers] = useState<string[]>([]);
   const catalog = useProviderCatalog(country);
   const [candidateKey, setCandidateKey] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -512,17 +462,13 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
     setPayload({
       slug: candidate.suggested_slug,
       name: candidate.name,
-      kind: payload.kind,
       tmdb_movie_id: candidate.tmdb_movie_id ?? "",
       tmdb_tv_id: candidate.tmdb_tv_id ?? "",
       justwatch_short_name: candidate.justwatch_short_name ?? "",
       justwatch_technical_name: candidate.justwatch_technical_name ?? "",
       tvdb_company_id: candidate.tvdb_company_id ?? "",
     });
-    const candidateOffers = candidate.justwatch_monetization_types.filter(
-      (value): value is OfferType => OFFER_OPTIONS.some((option) => option.value === value),
-    );
-    setOffers(candidateOffers.length > 0 ? candidateOffers : ["FLATRATE"]);
+    setOffers(candidate.justwatch_monetization_types);
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -535,7 +481,7 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
       tmdb_tv_id: payload.tmdb_tv_id?.trim() || undefined,
       justwatch_short_name: payload.justwatch_short_name?.trim() || undefined,
       justwatch_technical_name: payload.justwatch_technical_name?.trim() || undefined,
-      justwatch_monetization_types: offers.length > 0 ? offers : ["FLATRATE"],
+      justwatch_monetization_types: offers,
       tvdb_company_id: payload.tvdb_company_id?.trim() || undefined,
     });
     onClose();
@@ -584,7 +530,9 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
                         ? "serve una credenziale"
                         : source.status === "MANUAL_ONLY"
                           ? "solo inserimento manuale"
-                          : "non disponibile"
+                          : source.status === "UNSUPPORTED_COUNTRY"
+                            ? "paese non coperto da questa fonte"
+                            : "non disponibile"
                   }`,
               )
               .join(" · ")}
@@ -644,31 +592,6 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
             placeholder="mio-provider"
             required
           />
-        </Field>
-        <Field
-          id="provider-kind"
-          label="Come si paga"
-          hint={
-            (PROVIDER_KINDS.find((item) => item.value === payload.kind)?.description ??
-              "Classificazione del servizio.") + " È solo un’etichetta: non cambia le sync."
-          }
-        >
-          <Select
-            id="provider-kind"
-            value={payload.kind}
-            onChange={(event) =>
-              setPayload({
-                ...payload,
-                kind: event.target.value as ProviderCreatePayload["kind"],
-              })
-            }
-          >
-            {PROVIDER_KINDS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </Select>
         </Field>
         <h3 className="text-sm font-semibold text-ink sm:col-span-2">
           Identificativo TheTVDB (solo metadati)

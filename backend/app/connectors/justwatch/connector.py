@@ -11,11 +11,16 @@ What this source is:
   carries the pending ranges, so a page fetch is stateless and resumable.
 - Complete on hierarchy: seasons and per-episode offers are exposed through
   :meth:`JustWatchConnector.list_seasons` / :meth:`list_episodes`.
-- Flatrate by default. RENT/BUY/ADS/FREE, channels and addons are excluded
-  unless the collection or its filters name explicit ``offer_types``, and every
-  page is post-filtered by media type, required package and accepted offer type:
+- No payment model is assumed. A provider is not always a subscription: Rakuten
+  TV sells and rents, Plex is ad-supported, Amazon Video is a store with 17193
+  titles. The allowed ``offer_types`` are the provider's *measured* profile
+  (``justwatch-collections`` samples one page per package, biggest type first);
+  an empty list means "whatever the package carries". Every page is still
+  post-filtered by media type, required package and accepted offer type:
   ``newTitles`` ignores ``objectTypes`` and can return movies inside a SHOW
-  collection, so the GraphQL filter is never trusted alone.
+  collection, so the GraphQL filter is never trusted alone. Offers of *other*
+  packages are never recorded on an item: a Netflix title is also sold on Amazon
+  Video, and its row must stay FLATRATE.
 - ``UPCOMING`` pages mark their items ``availability_status=UPCOMING``; catalog,
   novelties and charts are ``CURRENT``.
 - Charts are an aggregator ranking (``Classifica JustWatch``), never the official
@@ -68,10 +73,13 @@ from app.integrations.justwatch.models import (
 
 JUSTWATCH_SOURCE_KEY = "justwatch"
 
-# Flatrate is the default and the only accepted type unless a collection asks
-# for something else explicitly. RENT/BUY/ADS/FREE are excluded on purpose: they
-# are not "included in the subscription" and would pollute the catalog.
-DEFAULT_OFFER_TYPES: tuple[str, ...] = (OfferType.FLATRATE.value,)
+# No offer type is excluded by default: a provider is not always a
+# subscription. Rakuten TV (``wki``) sells and rents, Amazon Video (``amz``) is a
+# store with 17193 titles, Plex (``plx``) is ad-supported. Restricting the
+# filter to ``FLATRATE`` would empty those catalogs, so the allowed types are a
+# *measured* property of the provider (``collection.offer_types``, ordered by
+# volume, see :mod:`app.domain.monetization`). An empty tuple means "whatever the
+# provider carries": the request is already scoped by package.
 SUPPORTED_OFFER_TYPES = frozenset(value.value for value in OfferType)
 
 DEFAULT_YEAR_FROM = 1900
@@ -212,6 +220,19 @@ class JustWatchConnector:
         """Live package list: one request, reused by collections and mappings."""
         return self._client.list_packages(country_code)
 
+    def offer_type_profile(
+        self, country_code: str, package_short_name: str, *, limit: int = 100
+    ) -> dict[str, int]:
+        """Measured payment profile of one package: titles per offer type.
+
+        One request per provider; the answer is cached by the client. The order
+        is the catalog order (biggest first) and it is what the sync stores in
+        the collection filters and in the provider mapping.
+        """
+        return self._client.offer_type_profile(
+            country_code, [package_short_name], language=self._language, limit=limit
+        )
+
     def list_genres(self) -> list[dict[str, str]]:
         """Genres with their localized slug, for building filtered collections."""
         rows: list[dict[str, str]] = []
@@ -266,6 +287,7 @@ class JustWatchConnector:
         slug: str,
         media_type: MediaType,
         country_code: str,
+        offer_types: Sequence[str] = (),
     ) -> SourceCollection:
         label = "Film" if media_type is MediaType.MOVIE else "Serie"
         prefix = f"{slug}:" if slug else ""
@@ -289,7 +311,7 @@ class JustWatchConnector:
                 "media_type": media_type.value,
                 "watch_region": country_code,
                 "packages": [provider.external_id],
-                "offer_types": list(DEFAULT_OFFER_TYPES),
+                "offer_types": list(offer_types),
                 "year_from": self._year_from,
                 "year_to": self._year_to,
             },
@@ -331,7 +353,11 @@ class JustWatchConnector:
             )
             return Page(
                 items=tuple(
-                    _raw_from_chart(entry, availability)
+                    _raw_from_chart(
+                        entry,
+                        availability,
+                        _matched_offer_types(entry.title, packages, offer_types),
+                    )
                     for entry in _accepted_charts(result.charts, collection, packages, offer_types)
                 ),
                 next_cursor=result.next_cursor,
@@ -430,7 +456,7 @@ class JustWatchConnector:
         # Titles without any external id cannot be resolved or synced. Skip
         # them, but advance the offset by the source rows, not by the kept rows.
         items = tuple(
-            _raw_from_title(title, availability)
+            _raw_from_title(title, availability, _matched_offer_types(title, packages, offer_types))
             for title in _accepted_titles(result.titles, collection, packages, offer_types)
         )
         next_offset = state.offset + len(result.titles)
@@ -464,7 +490,9 @@ class JustWatchConnector:
     ) -> Page:
         return Page(
             items=tuple(
-                _raw_from_title(title, availability)
+                _raw_from_title(
+                    title, availability, _matched_offer_types(title, packages, offer_types)
+                )
                 for title in _accepted_titles(result.titles, collection, packages, offer_types)
             ),
             next_cursor=result.next_cursor,
@@ -525,13 +553,18 @@ def _packages(collection: SourceCollection, filters: dict[str, object]) -> list[
 
 
 def _offer_types(collection: SourceCollection, filters: dict[str, object]) -> tuple[str, ...]:
-    """Allowed offer types: explicit collection/filter override, else FLATRATE."""
+    """Allowed offer types: explicit collection/filter override, else no restriction.
+
+    The sync writes the provider's measured profile into both the collection row
+    and its filters, so the order (biggest catalog first) survives. An empty
+    result means "accept every offer of the package": the default must not
+    assume a subscription, or rent/buy/ads providers would import nothing.
+    """
     raw = filters.get("offer_types") or collection.metadata.get("offer_types")
-    values = _string_list(raw)
-    if not values:
-        return DEFAULT_OFFER_TYPES
-    accepted = tuple(value.upper() for value in values if value.upper() in SUPPORTED_OFFER_TYPES)
-    return accepted or DEFAULT_OFFER_TYPES
+    values = _string_list(raw) or []
+    return tuple(
+        dict.fromkeys(value.upper() for value in values if value.upper() in SUPPORTED_OFFER_TYPES)
+    )
 
 
 def _availability(kind: CollectionKind) -> str:
@@ -548,13 +581,14 @@ def _matching_offers(
     """Offers of a required package with an accepted monetization type.
 
     ``packages=None`` means "any package the request already filters on"; an
-    empty result therefore always means "this title does not belong here".
+    empty ``offer_types`` means "no restriction" (the package is the scope).
+    An empty result therefore always means "this title does not belong here".
     """
     allowed = frozenset(offer_types)
     return tuple(
         offer
         for offer in title.offers
-        if offer.monetization_type.upper() in allowed
+        if (not allowed or offer.monetization_type.upper() in allowed)
         and (packages is None or offer.package_short_name in packages)
     )
 
@@ -605,9 +639,32 @@ def _accepted_charts(
     )
 
 
-def _raw_from_title(title: JustWatchTitle, availability: str) -> RawItem:
+def _matched_offer_types(
+    title: JustWatchTitle,
+    packages: list[str] | None,
+    offer_types: tuple[str, ...],
+) -> frozenset[str]:
+    """Offer types of *this* package (and allowed type) that keep the title.
+
+    ``JustWatchTitle.offer_types`` spans every package: a Netflix title is also
+    sold on Amazon Video. Recording that union would file a subscription title
+    as a purchase in the availability history.
+    """
+    return frozenset(
+        offer.offer_type.value
+        for offer in _matching_offers(title, packages, offer_types)
+        if offer.offer_type
+    )
+
+
+def _raw_from_title(
+    title: JustWatchTitle,
+    availability: str,
+    offer_types: frozenset[str] | None = None,
+) -> RawItem:
+    own_types = frozenset(offer_types if offer_types is not None else title.offer_types)
     payload = dict(title.raw)
-    payload["_offer_types"] = sorted(title.offer_types)
+    payload["_offer_types"] = sorted(own_types)
     payload["_packages"] = sorted(title.package_short_names)
     return RawItem(
         source_item_id=title.node_id,
@@ -618,14 +675,18 @@ def _raw_from_title(title: JustWatchTitle, availability: str) -> RawItem:
         imdb_id=title.imdb_id,
         tvdb_id=None,
         source_date_created=None,
-        offer_types=title.offer_types,
+        offer_types=own_types,
         availability_status=availability,
         source_payload=payload,
     )
 
 
-def _raw_from_chart(entry: JustWatchChartEntry, availability: str) -> RawItem:
-    raw = _raw_from_title(entry.title, availability)
+def _raw_from_chart(
+    entry: JustWatchChartEntry,
+    availability: str,
+    offer_types: frozenset[str] | None = None,
+) -> RawItem:
+    raw = _raw_from_title(entry.title, availability, offer_types)
     payload = dict(raw.source_payload)
     payload["_chart"] = {
         "rank": entry.rank,

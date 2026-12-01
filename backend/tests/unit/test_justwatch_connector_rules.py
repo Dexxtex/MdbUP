@@ -1,4 +1,4 @@
-"""JustWatch connector rules: flatrate default, package/media post-filter, labels."""
+"""JustWatch connector rules: payment profile, package/media post-filter, labels."""
 
 from __future__ import annotations
 
@@ -116,7 +116,32 @@ def test_new_titles_movies_inside_a_show_collection_are_dropped() -> None:
     call = client.calls[-1]
     assert call["operation"] == "new_titles"
     assert call["object_type"] is MediaType.SHOW
-    assert call["monetization_types"] == ["FLATRATE"]
+    # No payment filter: an empty profile means "whatever the provider carries".
+    assert not call["monetization_types"]
+
+
+def test_offer_types_of_other_packages_are_not_recorded() -> None:
+    """A Netflix title sold on Amazon Video is still a FLATRATE row.
+
+    ``offers`` is not scoped by the request: counting the union would file the
+    subscription title as a purchase in the availability history.
+    """
+    client = StubClient(
+        titles=(
+            _title(
+                "dual",
+                offers=(
+                    _offer(package="nfx", monetization="FLATRATE"),
+                    _offer(package="amz", monetization="BUY"),
+                ),
+            ),
+        )
+    )
+    connector = JustWatchConnector(client, language="it")
+    page = connector.fetch_collection_page(_collection(CollectionKind.CATALOG), None, 100)
+    assert [item.source_item_id for item in page.items] == ["dual"]
+    assert page.items[0].offer_types == frozenset({"FLATRATE"})
+    assert page.items[0].source_payload["_offer_types"] == ["FLATRATE"]
 
 
 def test_titles_without_the_required_package_are_dropped() -> None:
@@ -131,7 +156,8 @@ def test_titles_without_the_required_package_are_dropped() -> None:
     assert [item.source_item_id for item in page.items] == ["nfx"]
 
 
-def test_non_flatrate_offers_are_excluded_by_default() -> None:
+def test_every_monetization_is_accepted_when_no_profile_is_set() -> None:
+    """No default FLATRATE: Rakuten/Plex/Amazon Video would import nothing."""
     client = StubClient(
         titles=(
             _title("rent", offers=(_offer(monetization="RENT"),)),
@@ -143,9 +169,31 @@ def test_non_flatrate_offers_are_excluded_by_default() -> None:
     )
     connector = JustWatchConnector(client, language="it")
     page = connector.fetch_collection_page(_collection(CollectionKind.CATALOG), None, 100)
-    assert [item.source_item_id for item in page.items] == ["flatrate"]
-    assert page.items[0].offer_types == frozenset({"FLATRATE"})
-    assert page.items[0].source_payload["_offer_types"] == ["FLATRATE"]
+    assert [item.source_item_id for item in page.items] == [
+        "rent",
+        "buy",
+        "ads",
+        "free",
+        "flatrate",
+    ]
+    assert not client.calls[-1]["monetization_types"]
+    assert page.items[0].offer_types == frozenset({"RENT"})
+    assert page.items[0].source_payload["_offer_types"] == ["RENT"]
+
+
+def test_measured_profile_restricts_the_collection() -> None:
+    """The sync writes the profile order; the filter then keeps only those types."""
+    client = StubClient(
+        titles=(
+            _title("rent", offers=(_offer(monetization="RENT"),)),
+            _title("flatrate", offers=(_offer(),)),
+        )
+    )
+    connector = JustWatchConnector(client, language="it")
+    collection = _collection(CollectionKind.CATALOG, filters={"offer_types": ["RENT", "BUY"]})
+    page = connector.fetch_collection_page(collection, None, 100)
+    assert [item.source_item_id for item in page.items] == ["rent"]
+    assert client.calls[-1]["monetization_types"] == ["RENT", "BUY"]
 
 
 def test_explicit_offer_types_allow_other_monetizations() -> None:
@@ -168,7 +216,7 @@ def test_titles_without_external_ids_are_dropped() -> None:
     assert page.items == ()
 
 
-def test_chart_keeps_the_source_rank_and_filters_by_package_and_offer() -> None:
+def test_chart_keeps_the_source_rank_and_filters_by_package() -> None:
     client = StubClient(
         charts=(
             JustWatchChartEntry(title=_title("global-20", offers=(_offer(),)), rank=20, trend="UP"),
@@ -179,7 +227,7 @@ def test_chart_keeps_the_source_rank_and_filters_by_package_and_offer() -> None:
     )
     connector = JustWatchConnector(client, language="it")
     page = connector.fetch_collection_page(_collection(CollectionKind.CHART), None, 100)
-    assert [item.source_item_id for item in page.items] == ["global-20"]
+    assert [item.source_item_id for item in page.items] == ["global-20", "rented-144"]
     # The rank is the global chart rank, not a Top 10 position.
     assert page.items[0].source_payload["_chart"]["rank"] == 20
     assert page.items[0].source_payload["_chart"]["trend"] == "UP"

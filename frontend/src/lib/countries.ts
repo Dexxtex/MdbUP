@@ -2,10 +2,12 @@
  * Paesi ISO 3166-1 alpha-2 con nome italiano (CLDR), ordinati per nome.
  *
  * Dati statici generati: i codici sono gli ISO 3166-1 assegnati, i nomi
- * vengono dal locale italiano di CLDR. Il backend accetta qualsiasi coppia a
- * 2 lettere (`GET /api/providers?country=IT`), quindi il menu non deve
- * indovinare quali paesi una fonte supporta: se un paese non è coperto, la
- * risposta è semplicemente vuota.
+ * vengono dal locale italiano di CLDR. Il menu non filtra per copertura perché
+ * la decide il backend, per fonte: JustWatch espone la sua lista (`locales`)
+ * e per un paese fuori dai ~139 coperti azzera i candidi del catalogo
+ * (`UNSUPPORTED_COUNTRY`); TMDb risponde semplicemente vuoto. La lista non va
+ * duplicata qui: sarebbe già vecchia (i docs dei due vendor indietrano di ~20
+ * paesi rispetto al live).
  */
 
 export interface Country {

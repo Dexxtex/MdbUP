@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import respx
 
@@ -23,27 +25,50 @@ def _tmdb_payload(movie: bool) -> dict:
     return {"results": results}
 
 
-def _justwatch_payload() -> dict:
+def _packages_payload() -> dict:
     return {
-        "data": {
-            "packages": [
-                {
-                    "id": "1",
-                    "shortName": "nfx",
-                    "clearName": "Netflix",
-                    "technicalName": "netflix",
-                    "monetizationTypes": ["FLATRATE"],
-                },
-                {
-                    "id": "2",
-                    "shortName": "dnp",
-                    "clearName": "Disney+",
-                    "technicalName": "disneyplus",
-                    "monetizationTypes": ["FLATRATE"],
-                },
-            ]
-        }
+        "packages": [
+            {
+                "id": "1",
+                "shortName": "nfx",
+                "clearName": "Netflix",
+                "technicalName": "netflix",
+                "monetizationTypes": ["FLATRATE"],
+            },
+            {
+                "id": "2",
+                "shortName": "dnp",
+                "clearName": "Disney+",
+                "technicalName": "disneyplus",
+                "monetizationTypes": ["FLATRATE"],
+            },
+        ]
     }
+
+
+def _justwatch_payload() -> dict:
+    return {"data": _packages_payload()}
+
+
+def _mock_justwatch(*, locales: tuple[str, ...] = ("IT",), packages: dict | None = None) -> None:
+    """Route the GraphQL mock by query: the catalog asks locales, then packages.
+
+    A single canned response cannot serve both: the client validates the
+    payload shape and a ``packages`` answer to the ``locales`` query is a
+    schema-drift error.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode() or "{}")
+        query = str(payload.get("query") or "")
+        if "locales" in query:
+            rows = [{"country": code} for code in locales]
+            return httpx.Response(200, json={"data": {"locales": rows}})
+        return httpx.Response(
+            200, json={"data": packages if packages is not None else _packages_payload()}
+        )
+
+    respx.post(JUSTWATCH).mock(side_effect=handler)
 
 
 def _configure_tmdb(client, admin, app_settings) -> None:
@@ -61,7 +86,7 @@ def test_catalog_keeps_tmdb_and_justwatch_separate(client, admin, app_settings) 
     respx.get(f"{TMDB}/watch/providers/tv").mock(
         return_value=httpx.Response(200, json=_tmdb_payload(False))
     )
-    respx.post(JUSTWATCH).mock(return_value=httpx.Response(200, json=_justwatch_payload()))
+    _mock_justwatch()
 
     response = client.get("/api/providers/catalog?country=IT")
 
@@ -117,7 +142,7 @@ def test_catalog_marks_tvdb_as_manual_only(client, admin, app_settings) -> None:
     respx.get(f"{TMDB}/watch/providers/tv").mock(
         return_value=httpx.Response(200, json={"results": []})
     )
-    respx.post(JUSTWATCH).mock(return_value=httpx.Response(200, json={"data": {"packages": []}}))
+    _mock_justwatch(packages={"packages": []})
     response = client.get("/api/providers/catalog")
 
     assert response.status_code == 200, response.text
@@ -131,7 +156,7 @@ def test_catalog_marks_tvdb_as_manual_only(client, admin, app_settings) -> None:
 @respx.mock
 def test_catalog_works_without_tmdb_or_tvdb_credentials(client, admin) -> None:
     assert seed_sources() == 0
-    respx.post(JUSTWATCH).mock(return_value=httpx.Response(200, json={"data": {"packages": []}}))
+    _mock_justwatch(packages={"packages": []})
 
     response = client.get("/api/providers/catalog")
 
@@ -142,3 +167,45 @@ def test_catalog_works_without_tmdb_or_tvdb_credentials(client, admin) -> None:
         "justwatch": "OK",
         "tvdb": "MISSING_CREDENTIAL",
     }
+
+
+@respx.mock
+def test_catalog_gates_justwatch_on_locale_coverage(client, admin) -> None:
+    """``packages`` invents providers for uncovered countries; the locale gate doesn't.
+
+    Measured live (2026-11-30): CN gets the 5-package fallback set from
+    ``packages`` but has no locale, so the catalog must show zero JustWatch
+    candidates and say why.
+    """
+    assert seed_sources() == 0
+    phantoms = {
+        "packages": [
+            {
+                "id": "9",
+                "shortName": "afx",
+                "clearName": "Artiflix",
+                "technicalName": "artiflix",
+                "monetizationTypes": ["FLATRATE"],
+            },
+            {
+                "id": "10",
+                "shortName": "atf",
+                "clearName": "Artify",
+                "technicalName": "artify",
+                "monetizationTypes": ["FLATRATE"],
+            },
+        ]
+    }
+    _mock_justwatch(locales=("IT", "US", "DE"), packages=phantoms)
+
+    response = client.get("/api/providers/catalog?country=CN")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert not any(item["source_key"] == "justwatch" for item in body["items"])
+    statuses = {item["source_key"]: item for item in body["sources"]}
+    assert statuses["justwatch"]["status"] == "UNSUPPORTED_COUNTRY"
+    assert statuses["justwatch"]["count"] == 0
+
+    covered = client.get("/api/providers/catalog?country=IT").json()
+    assert any(item["source_key"] == "justwatch" for item in covered["items"])

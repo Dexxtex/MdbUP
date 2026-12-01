@@ -31,6 +31,7 @@ from app.domain.enums import (
 )
 from app.domain.errors import ConflictError, NotFoundError, SourceUnavailableError, ValidationError
 from app.domain.genres import genres_for
+from app.domain.monetization import collection_offer_types
 from app.jobs import tasks
 from app.repositories import audit
 from app.repositories import collections as collections_repo
@@ -68,7 +69,7 @@ _TMDB_KINDS = {
 }
 
 _JUSTWATCH_DESCRIPTION = {
-    CollectionKind.CATALOG.value: "Catalogo JustWatch (solo flatrate) per il provider in Italia.",
+    CollectionKind.CATALOG.value: "Catalogo JustWatch per il provider in Italia.",
     CollectionKind.RECENTLY_ADDED.value: "Novità JustWatch: etichette relative, nessuna data.",
     CollectionKind.UPCOMING.value: "In arrivo JustWatch: non disponibili, fuori dal catalogo.",
     CollectionKind.CHART.value: (
@@ -103,18 +104,33 @@ def _justwatch_offer_types(
     requested: Sequence[str] | None,
     mapping: ProviderMapping,
 ) -> list[str]:
-    """Validate the requested offer types against the live package capabilities."""
+    """Allowed offer types of a JustWatch collection.
+
+    Nothing requested means "whatever the provider carries": the measured
+    profile stored by ``justwatch-collections`` first, then the declared
+    capability, then an empty list (= no restriction). The old ``FLATRATE``
+    default emptied every store/rental provider (Amazon Video, Apple TV Store,
+    Plex, CHILI, Rakuten), so it is gone.
+    """
     metadata = mapping.metadata_json or {}
-    supported = {str(value).upper() for value in metadata.get("monetization_types") or []}
-    values = [str(value).upper() for value in (requested or [OfferType.FLATRATE.value])]
-    unsupported = [value for value in values if supported and value not in supported]
-    if unsupported:
-        raise ValidationError(
-            "Il provider JustWatch non offre questi tipi di offerta.",
-            code="JUSTWATCH_OFFER_TYPE_UNSUPPORTED",
-            details={"unsupported": unsupported, "supported": sorted(supported)},
-        )
-    return values
+    # Measured order first, declared capability appended: the sample can miss a
+    # tail-only type, and a declared-but-empty type never adds a false title.
+    profile = collection_offer_types(
+        metadata.get("monetization_profile"), metadata.get("monetization_types")
+    )
+    declared = [str(value).upper() for value in metadata.get("monetization_types") or []]
+    supported = {value for value in (*profile, *declared) if value}
+    values = [str(value).upper() for value in (requested or []) if str(value or "").strip()]
+    if values:
+        unsupported = [value for value in values if supported and value not in supported]
+        if unsupported:
+            raise ValidationError(
+                "Il provider JustWatch non offre questi tipi di offerta.",
+                code="JUSTWATCH_OFFER_TYPE_UNSUPPORTED",
+                details={"unsupported": unsupported, "supported": sorted(supported)},
+            )
+        return values
+    return profile
 
 
 def _justwatch_filters(
@@ -1199,9 +1215,14 @@ def _update_justwatch_collection(
             details={"kind": kind, "source_key": JUSTWATCH_SOURCE_KEY},
         )
     existing_filters = collection.filters or {}
-    requested_offers: Sequence[str] = payload.offer_types or [
-        str(value) for value in (collection.offer_types or [OfferType.FLATRATE.value])
-    ]
+    # An update that does not name offer types keeps whatever the collection has;
+    # an empty list stays empty, so the measured profile decides again instead of
+    # falling back to FLATRATE.
+    requested_offers: Sequence[str] = (
+        payload.offer_types
+        if payload.offer_types is not None
+        else [str(value) for value in (collection.offer_types or [])]
+    )
     offer_types = _justwatch_offer_types(requested_offers, mapping)
     year_from = (
         payload.year_from if payload.year_from is not None else existing_filters.get("year_from")

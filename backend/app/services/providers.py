@@ -12,6 +12,7 @@ from app.db.models import Availability, Collection, EpisodeEvent, ProviderMappin
 from app.domain.commands import ProviderCreateIn
 from app.domain.enums import AuditActorType
 from app.domain.errors import ConflictError, NotFoundError, ValidationError
+from app.domain.monetization import derive_provider_kind
 from app.repositories import audit
 from app.repositories import collections as collections_repo
 from app.repositories import providers as providers_repo
@@ -164,11 +165,16 @@ def create_provider(
     tmdb_source = sources_repo.get_source_by_key(db, "tmdb")
     justwatch_source = sources_repo.get_source_by_key(db, "justwatch")
     tvdb_source = sources_repo.get_source_by_key(db, "tvdb")
+    # The payment model is a property of the catalog, not a question for the
+    # operator: derive the kind from the offer types the source reports for the
+    # package, and let ``justwatch-collections`` correct it with the measured
+    # profile. An explicit kind still wins (API clients, seeds).
+    kind = payload.kind or derive_provider_kind(payload.justwatch_monetization_types)
     provider = providers_repo.upsert_provider(
         db,
         slug=payload.slug,
         name=payload.name,
-        kind=payload.kind,
+        kind=kind,
         logo_url=payload.logo_url,
         website_url=payload.website_url,
     )

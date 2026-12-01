@@ -53,7 +53,10 @@ def test_revision_id_and_chain() -> None:
     assert module.down_revision == "0007_remove_seed_collections"
     from app.services.seed import PROVIDER_SEED
 
-    assert set(module.SEED_SLUGS) == {item.slug for item in PROVIDER_SEED}
+    # The migration is immutable history: it lists the seed providers at the
+    # time it shipped. Providers added later (amazon-video, apple-tv-store,
+    # chili, plex, 2026-12) are not in it and must not be.
+    assert set(module.SEED_SLUGS) <= {item.slug for item in PROVIDER_SEED}
 
 
 def test_upgrade_removes_only_unreferenced_seed_providers(tmp_path) -> None:

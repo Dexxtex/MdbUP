@@ -519,12 +519,12 @@ def main(argv: list[str] | None = None) -> int:
             f"mapping verificati: {justwatch_outcome.mappings}, "
             f"collezioni create: {justwatch_outcome.collections_created}, "
             f"aggiornate: {justwatch_outcome.collections_updated}, "
-            f"provider senza flatrate: {len(justwatch_outcome.skipped_providers)}, "
+            f"provider mappati ma assenti a DB: {len(justwatch_outcome.skipped_providers)}, "
             f"provider non verificati: {len(justwatch_outcome.unverified_providers)}"
         )
         if justwatch_outcome.skipped_providers:
             print(
-                "saltati (nessun flatrate): "
+                "saltati (mapping verificato ma provider non creato): "
                 + ", ".join(sorted(justwatch_outcome.skipped_providers))
             )
         if justwatch_outcome.unverified_providers:

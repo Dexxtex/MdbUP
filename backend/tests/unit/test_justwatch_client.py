@@ -289,3 +289,59 @@ def test_new_titles_maps_show_season_to_parent_show() -> None:
     assert page.titles[0].title == "Serie"
     assert page.titles[0].tmdb_id == 123
     assert b"on Season" in route.calls.last.request.content
+
+
+@respx.mock
+def test_offer_type_profile_counts_the_catalog_not_the_declared_capability() -> None:
+    """The profile is measured from the offers, biggest type first."""
+    nodes = [
+        _node("tm1", offers=[{"monetizationType": "RENT", "package": {"shortName": "amz"}}]),
+        _node(
+            "tm2",
+            offers=[
+                {"monetizationType": "RENT", "package": {"shortName": "amz"}},
+                {"monetizationType": "BUY", "package": {"shortName": "amz"}},
+            ],
+        ),
+        _node(
+            "tm3",
+            offers=[{"monetizationType": "FLATRATE", "package": {"shortName": "amz"}}],
+        ),
+        _node(
+            "tm4",
+            offers=[{"monetizationType": "FLATRATE", "package": {"shortName": "amz"}}],
+        ),
+    ]
+    route = respx.post(BASE).mock(
+        return_value=httpx.Response(
+            200, json={"data": {"popularTitles": _connection(nodes, total=len(nodes))}}
+        )
+    )
+
+    profile = _client().offer_type_profile("IT", ["amz"], language="it")
+
+    assert profile == {"FLATRATE": 2, "RENT": 2, "BUY": 1}
+    assert list(profile) == ["FLATRATE", "RENT", "BUY"]
+    # No monetization filter: the whole catalog of the package is sampled.
+    payload = route.calls.last.request.content
+    assert b'"monetizationTypes"' not in payload
+    assert b'"packages":["amz"]' in payload
+
+
+@respx.mock
+def test_list_locale_countries_returns_sorted_codes() -> None:
+    """The locale list is the coverage gate, so its parse is verified."""
+    respx.post(BASE).mock(
+        return_value=httpx.Response(
+            200,
+            json={"data": {"locales": [{"country": "US"}, {"country": "IT"}, {"country": "IT"}]}},
+        )
+    )
+    assert _client().list_locale_countries() == ["IT", "US"]
+
+
+@respx.mock
+def test_list_locale_countries_rejects_a_drifted_payload() -> None:
+    respx.post(BASE).mock(return_value=httpx.Response(200, json={"data": {"packages": []}}))
+    with pytest.raises(JustWatchGraphQLError):
+        _client().list_locale_countries()

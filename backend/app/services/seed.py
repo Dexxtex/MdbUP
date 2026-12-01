@@ -87,6 +87,13 @@ PROVIDER_SEED: tuple[ProviderSeed, ...] = (
     ProviderSeed(slug="paramount-plus", name="Paramount+"),
     ProviderSeed(slug="raiplay", name="RaiPlay"),
     ProviderSeed(slug="mediaset-infinity", name="Mediaset Infinity"),
+    # Marketplaces: no TMDb id here, the JustWatch mapping drives them. The kind
+    # is the initial label; ``justwatch-collections`` re-derives it from the
+    # measured profile (amz/itu/chi TVOD, plx AVOD).
+    ProviderSeed(slug="amazon-video", name="Amazon Video", kind="TVOD"),
+    ProviderSeed(slug="apple-tv-store", name="Apple TV Store", kind="TVOD"),
+    ProviderSeed(slug="chili", name="CHILI", kind="TVOD"),
+    ProviderSeed(slug="plex", name="Plex", kind="AVOD"),
 )
 
 # Italian TMDb watch-provider ids from the phase-2 seed catalogue (Lane B).

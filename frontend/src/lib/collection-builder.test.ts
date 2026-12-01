@@ -59,7 +59,7 @@ describe("badge di provenienza", () => {
 });
 
 describe("buildCollectionPayload", () => {
-  it("costruisce un payload JustWatch con offerte, anni e source_key", () => {
+  it("costruisce un payload JustWatch senza tipi di offerta (li deriva il backend)", () => {
     const payload = buildCollectionPayload(
       input({
         sourceKey: "justwatch",
@@ -71,7 +71,9 @@ describe("buildCollectionPayload", () => {
     );
     expect(payload.source_key).toBe("justwatch");
     expect(payload.kind).toBe("CHART");
-    expect(payload.offer_types).toEqual(["FLATRATE"]);
+    // Il profilo di pagamento è una proprietà misurata del provider: la UI non
+    // manda più l'elenco, così un negozio non viene importato come abbonamento.
+    expect(payload.offer_types).toBeUndefined();
     expect(payload.year_from).toBe(2000);
     expect(payload.year_to).toBe(2025);
     expect(payload.genre_ids).toEqual([]);
@@ -114,11 +116,10 @@ describe("buildCollectionPayload", () => {
     expect(payload.monetization_type).toBe("FLATRATE");
   });
 
-  it("invia offerte vuote quando JustWatch usa tutte le offerte", () => {
-    const payload = buildCollectionPayload(
-      input({ sourceKey: "justwatch", justWatchOfferMode: "ALL" }),
-    );
-    expect(payload.offer_types).toEqual([]);
+  it("non manda monetization_type come se fosse una scelta di offerta", () => {
+    const payload = buildCollectionPayload(input({ sourceKey: "justwatch" }));
+    expect(payload.offer_types).toBeUndefined();
+    // Il campo resta per lo schema condiviso, ma il ramo JustWatch lo ignora.
     expect(payload.monetization_type).toBe("FLATRATE");
   });
 

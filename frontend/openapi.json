@@ -6203,18 +6203,24 @@
             "title": "Name"
           },
           "kind": {
-            "type": "string",
-            "enum": [
-              "SVOD",
-              "TVOD",
-              "AVOD",
-              "TVE",
-              "STORE",
-              "CINEMA",
-              "CHANNEL"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SVOD",
+                  "TVOD",
+                  "AVOD",
+                  "TVE",
+                  "STORE",
+                  "CINEMA",
+                  "CHANNEL"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Kind",
-            "default": "SVOD"
+            "title": "Kind"
           },
           "logo_url": {
             "anyOf": [

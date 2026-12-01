@@ -1960,12 +1960,8 @@ export interface components {
             slug: string;
             /** Name */
             name: string;
-            /**
-             * Kind
-             * @default SVOD
-             * @enum {string}
-             */
-            kind: "SVOD" | "TVOD" | "AVOD" | "TVE" | "STORE" | "CINEMA" | "CHANNEL";
+            /** Kind */
+            kind?: ("SVOD" | "TVOD" | "AVOD" | "TVE" | "STORE" | "CINEMA" | "CHANNEL") | null;
             /** Logo Url */
             logo_url?: string | null;
             /** Website Url */

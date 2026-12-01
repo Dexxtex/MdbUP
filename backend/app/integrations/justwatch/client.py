@@ -53,6 +53,7 @@ from app.integrations.justwatch.queries import (
     QUERY_EPISODES,
     QUERY_GENRES,
     QUERY_HEALTHCHECK,
+    QUERY_LOCALES,
     QUERY_NEW_TITLES,
     QUERY_PACKAGES,
     QUERY_POPULAR_TITLES,
@@ -484,6 +485,50 @@ class JustWatchClient:
             QUERY_GENRES, {"language": language}, operation="genres", sequence="genres"
         )
         return [row for row in data["genres"] if row.get("shortName")]
+
+    def list_locale_countries(self) -> list[str]:
+        """Country codes JustWatch actually serves (its own locale list).
+
+        This is the coverage gate: ``list_packages`` answers with a fallback
+        set even for countries with no locale (Artiflix, Artify, CaixaForum+,
+        KableOne, Pijama Films on 104 of the 111 unsupported codes), so it can
+        never decide whether a country is served. The answer is cached like
+        every other read.
+        """
+        data = self._execute(QUERY_LOCALES, None, operation="locales", sequence="locales")
+        return sorted({str(row["country"]) for row in data["locales"] if row.get("country")})
+
+    def offer_type_profile(
+        self,
+        country: str,
+        packages: list[str],
+        *,
+        language: str,
+        limit: int = MAX_PAGE_SIZE,
+    ) -> dict[str, int]:
+        """Measured payment profile of a package: titles per offer type.
+
+        The declared ``Package.monetizationTypes`` is not trustworthy (see
+        :mod:`app.domain.monetization`), so the profile is read from the
+        catalog itself: one page of popular titles, no monetization filter, and
+        every offer of the requested packages counted. The order of the mapping
+        is the order of the catalog, biggest first.
+        """
+        page = self.popular_titles(country, language, packages=list(packages), limit=limit)
+        wanted = set(packages)
+        counts: dict[str, int] = {}
+        for title in page.titles:
+            # ``offers`` is not scoped by the request: a Netflix title can carry
+            # an Amazon buy offer. Only this package's offers count, and one
+            # title counts once per type however many offer rows it has (SD/HD).
+            own = {
+                offer.offer_type.value
+                for offer in title.offers
+                if offer.package_short_name in wanted and offer.offer_type
+            }
+            for value in own:
+                counts[value] = counts.get(value, 0) + 1
+        return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
 
     def popular_titles(
         self,

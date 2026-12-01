@@ -16,10 +16,12 @@ agree today; keeping them separate lets a future package split without a
 schema change.
 
 One live package request feeds the whole sync: mappings, verification, the
-``FLATRATE`` check and the collection plan all read the same payload. Providers
-without ``FLATRATE`` (Rakuten TV, ``wki``) are verified and reported but get no
-collections; providers whose package does not match are reported as unverified
-and skipped, never guessed. Collections default to ``offer_types=["FLATRATE"]``.
+payment profile of every provider and the collection plan. The ``FLATRATE``
+assumption is gone: rent/buy/ads providers (Rakuten TV ``wki``) are no longer
+skipped, they get collections whose allowed offer types come from a measured
+profile (one extra cached request per provider,
+:meth:`JustWatchConnector.offer_type_profile`). The same profile derives the
+provider ``kind``, so nobody types the payment model by hand.
 
 Upserting a collection only refreshes its metadata and filters: the existing
 snapshot chain and ``last_valid_snapshot_id`` are never touched.
@@ -37,8 +39,9 @@ from app.connectors.base import SourceCollection
 from app.connectors.justwatch.connector import JustWatchConnector
 from app.connectors.registry import create_connector
 from app.core.config import Settings
+from app.core.logging import get_logger
 from app.db.models import Provider
-from app.domain.enums import CollectionKind, CollectionOrigin, DateBasis, OfferType
+from app.domain.enums import CollectionKind, CollectionOrigin, DateBasis
 from app.domain.errors import ValidationError
 from app.domain.justwatch import (
     MAPPING_BY_SLUG,
@@ -46,14 +49,20 @@ from app.domain.justwatch import (
     PROVIDER_MAPPINGS,
     JustWatchProviderMapping,
 )
+from app.domain.monetization import (
+    collection_offer_types,
+    derive_provider_kind,
+    profile_order,
+)
+from app.integrations.justwatch.client import JustWatchError
 from app.integrations.justwatch.models import JustWatchPackage
 from app.repositories import collections as collections_repo
 from app.repositories import providers as providers_repo
 from app.repositories import sources as sources_repo
 
-JUSTWATCH_SOURCE_KEY = "justwatch"
+logger = get_logger(__name__)
 
-DEFAULT_OFFER_TYPES = (OfferType.FLATRATE.value,)
+JUSTWATCH_SOURCE_KEY = "justwatch"
 
 _SLUG_SUFFIX = {
     CollectionKind.CATALOG: "",
@@ -63,7 +72,7 @@ _SLUG_SUFFIX = {
 }
 
 _DESCRIPTION = {
-    CollectionKind.CATALOG: "Catalogo JustWatch per il provider in Italia (solo flatrate).",
+    CollectionKind.CATALOG: "Catalogo JustWatch per il provider in Italia.",
     CollectionKind.CHART: "Classifica JustWatch (rank dell'aggregatore, non Top 10 ufficiale).",
     CollectionKind.RECENTLY_ADDED: "Novità JustWatch (etichette relative, nessuna data).",
     CollectionKind.UPCOMING: "In arrivo su JustWatch (non disponibili, fuori dal catalogo).",
@@ -107,7 +116,6 @@ def sync_collections(
         by_short = {package.short_name: package for package in packages}
         verified_slugs: list[str] = []
         unverified: list[str] = []
-        no_flatrate: list[str] = []
         verified_external_ids: set[str] = set()
         for slug in wanted:
             mapping = MAPPING_BY_SLUG.get(slug)
@@ -119,12 +127,22 @@ def sync_collections(
                 unverified.append(mapping.short_name)
                 continue
             verified_slugs.append(slug)
-            if "FLATRATE" not in {value.upper() for value in package.monetization_types}:
-                # Verified, but a catalog built on it would be empty by definition.
-                no_flatrate.append(mapping.short_name)
-                continue
             verified_external_ids.add(mapping.short_name)
-        _upsert_mappings(db, source.id, country_code, verified_slugs, by_short)
+        # Measured payment profile, one cached request per verified provider.
+        # This replaces the old "no FLATRATE -> skip the provider" rule.
+        profiles: dict[str, dict[str, int]] = {}
+        for short_name in sorted(verified_external_ids):
+            try:
+                profiles[short_name] = connector.offer_type_profile(country_code, short_name)
+            except JustWatchError as exc:
+                logger.warning(
+                    "justwatch_payment_profile_failed",
+                    package=short_name,
+                    error=type(exc).__name__,
+                )
+                profiles[short_name] = {}
+        _upsert_mappings(db, source.id, country_code, verified_slugs, by_short, profiles)
+        _apply_provider_kinds(db, verified_slugs, profiles)
         planned = connector.list_collections(
             country_code,
             [package for package in packages if package.short_name in verified_external_ids],
@@ -146,6 +164,11 @@ def sync_collections(
             continue
         slug = _collection_slug(provider.slug, collection)
         existed = collections_repo.get_collection_by_slug(db, slug) is not None
+        package = by_short.get(collection.provider_external_id)
+        offer_types = collection_offer_types(
+            profiles.get(collection.provider_external_id, {}),
+            package.monetization_types if package is not None else None,
+        )
         collections_repo.upsert_collection(
             db,
             slug=slug,
@@ -160,8 +183,8 @@ def sync_collections(
             description=_DESCRIPTION[collection.kind],
             source_collection_key=collection.key,
             source_url=None,
-            offer_types=list(DEFAULT_OFFER_TYPES),
-            filters=dict(collection.metadata),
+            offer_types=offer_types,
+            filters={**dict(collection.metadata), "offer_types": offer_types},
             is_active=True,
         )
         if existed:
@@ -173,7 +196,7 @@ def sync_collections(
         mappings=len(verified_slugs),
         collections_created=created,
         collections_updated=updated,
-        skipped_providers=tuple(no_flatrate + skipped),
+        skipped_providers=tuple(skipped),
         unverified_providers=tuple(unverified),
         unmapped_packages=tuple(
             sorted(
@@ -201,6 +224,7 @@ def _upsert_mappings(
     country_code: str,
     provider_slugs: list[str],
     packages: dict[str, JustWatchPackage],
+    profiles: dict[str, dict[str, int]],
 ) -> int:
     verified_at = datetime.now(UTC).isoformat()
     count = 0
@@ -211,6 +235,7 @@ def _upsert_mappings(
         if provider is None:
             continue
         verified = _matches(package, mapping)
+        profile = profiles.get(mapping.short_name) or {}
         providers_repo.upsert_mapping(
             db,
             provider_id=provider.id,
@@ -226,6 +251,10 @@ def _upsert_mappings(
                 "technical_name": package.technical_name,
                 "clear_name": package.name,
                 "monetization_types": list(package.monetization_types),
+                # Measured, catalog-side truth: titles per offer type, biggest
+                # first. ``monetization_types`` above is what the package
+                # declares; they disagree on 8 of the 12 biggest IT providers.
+                "monetization_profile": dict(profile),
                 "verified_at": verified_at,
                 "verified_on": MAPPING_VERIFIED_AT,
                 # Stesso shortName per entrambi i tipi, ma salvato separatamente
@@ -238,6 +267,30 @@ def _upsert_mappings(
         )
         count += 1
     return count
+
+
+def _apply_provider_kinds(
+    db: Session,
+    provider_slugs: list[str],
+    profiles: dict[str, dict[str, int]],
+) -> None:
+    """Set each provider kind from its measured payment profile.
+
+    The kind used to be a hand-picked label ("SVOD — Abbonamento" in the form).
+    It is a property of the catalog, so it is derived: the leading offer type of
+    the measured profile decides. A provider with no measurable profile keeps
+    whatever the operator or the seed set.
+    """
+    for slug in provider_slugs:
+        mapping = MAPPING_BY_SLUG[slug]
+        order = profile_order(profiles.get(mapping.short_name) or {})
+        if not order:
+            continue
+        provider = providers_repo.get_provider_by_slug(db, slug)
+        if provider is None:
+            continue
+        provider.kind = derive_provider_kind(order)
+    db.flush()
 
 
 def _providers_by_external_id(

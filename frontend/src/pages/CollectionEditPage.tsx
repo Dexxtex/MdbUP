@@ -196,9 +196,6 @@ export default function CollectionEditPage() {
   const [combineMode, setCombineMode] = useState<CombineMode>(
     searchParams.get("combine_mode") === "INTERSECTION" ? "INTERSECTION" : "UNION",
   );
-  const [justWatchOfferMode, setJustWatchOfferMode] = useState<"FLATRATE" | "ALL">(
-    "FLATRATE",
-  );
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
@@ -322,16 +319,7 @@ export default function CollectionEditPage() {
     : genreList;
 
   const selectedProvider = providerOptions.find((provider) => provider.id === providerId);
-  const offerOptions = useMemo(() => {
-    if (!isJustWatch) return MONETIZATION_OPTIONS;
-    const supported = (selectedProvider?.justwatch_monetization_types ?? []).map((value) =>
-      value.toUpperCase(),
-    );
-    if (supported.length === 0) {
-      return MONETIZATION_OPTIONS.filter((option) => option.value === "FLATRATE");
-    }
-    return MONETIZATION_OPTIONS.filter((option) => supported.includes(option.value));
-  }, [isJustWatch, selectedProvider]);
+
   const selectedSources = (collections.data ?? []).filter((item) =>
     sourceCollectionIds.includes(item.id),
   );
@@ -417,7 +405,6 @@ export default function CollectionEditPage() {
     const base = buildCollectionPayload({
       sourceKey,
       combineMode,
-      justWatchOfferMode,
       providerId,
       mediaType,
       kind,
@@ -522,7 +509,6 @@ export default function CollectionEditPage() {
                         setSourceCollectionIds([]);
                         setSharedSnapshotId("");
                         setMonetization("FLATRATE");
-                        setJustWatchOfferMode("FLATRATE");
                       }}
                       className={`flex min-h-20 flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         selected
@@ -750,38 +736,15 @@ export default function CollectionEditPage() {
               isCombined
                 ? "Scegli le collezioni sorgente e come combinare i loro snapshot."
                 : isJustWatch
-                  ? "Tipo di offerta e anni; niente filtri TMDb o locali."
+                  ? "Anni di uscita; niente filtri TMDb o locali. I tipi di offerta arrivano dal provider."
                   : "Monetizzazione, filtri locali e finestra per le liste 'Appena rilevati'."
             }
           >
-            {isJustWatch ? (
-              <>
-                <p className="mb-2 text-xs font-medium text-ink-muted">
-                  Tipo di offerta (default Flatrate)
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <ToggleChip
-                    testId="justwatch-offer-flatrate"
-                    pressed={justWatchOfferMode === "FLATRATE"}
-                    onClick={() => setJustWatchOfferMode("FLATRATE")}
-                  >
-                    Flatrate
-                  </ToggleChip>
-                  <ToggleChip
-                    testId="justwatch-offer-all"
-                    pressed={justWatchOfferMode === "ALL"}
-                    onClick={() => setJustWatchOfferMode("ALL")}
-                  >
-                    Tutte le offerte
-                  </ToggleChip>
-                </div>
-              </>
-            ) : null}
             {sourceKey === "tmdb" ? (
               <>
                 <p className="mb-2 text-xs font-medium text-ink-muted">Monetizzazione</p>
                 <div className="flex flex-wrap gap-2">
-                  {offerOptions.map((option) => (
+                  {MONETIZATION_OPTIONS.map((option) => (
                     <ToggleChip
                       key={option.value}
                       testId={`offer-${option.value}`}
@@ -1140,12 +1103,6 @@ export default function CollectionEditPage() {
                     : (isJustWatch ? JUSTWATCH_KIND_LABELS : KIND_LABELS)[kind]
                 }
               />
-              {isJustWatch ? (
-                <PreviewRow
-                  label="Offerta"
-                  value={justWatchOfferMode === "ALL" ? "Tutte le offerte" : "Flatrate"}
-                />
-              ) : null}
               {sourceKey === "tmdb" ? (
                 <PreviewRow
                   label="Monetizzazione"

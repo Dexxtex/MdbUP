@@ -120,7 +120,7 @@ def test_seed_providers_does_not_create_demo_collections(client, admin) -> None:
     from app.services.seed import seed_reference_data
 
     assert seed_reference_data() == 0
-    assert client.get("/api/providers").json()["total"] == 12
+    assert client.get("/api/providers").json()["total"] == 16
     assert client.get("/api/collections").json()["total"] == 0
 
 
@@ -192,3 +192,49 @@ def test_delete_provider_is_blocked_while_a_sync_run_is_active(client, admin) ->
     deleted = client.delete(f"/api/providers/{provider['id']}", headers=admin)
     assert deleted.status_code == 204, deleted.text
     assert client.get(f"/api/providers/{provider['id']}").status_code == 404
+
+
+def test_create_provider_derives_the_kind_from_the_offer_types(client, admin) -> None:
+    """No "Come si paga" select: the payment model comes from the catalogue."""
+    assert seed_sources() == 0
+    rental = client.post(
+        "/api/providers",
+        json={
+            "slug": "negozio-rental",
+            "name": "Negozio Rental",
+            "justwatch_short_name": "amz",
+            "justwatch_technical_name": "amazonvideo",
+            "justwatch_monetization_types": ["BUY", "RENT"],
+        },
+        headers=admin,
+    )
+    assert rental.status_code == 201, rental.text
+    assert rental.json()["kind"] == "TVOD"
+
+    free = client.post(
+        "/api/providers",
+        json={
+            "slug": "gratis-con-pubblicita",
+            "name": "Gratis con pubblicità",
+            "justwatch_short_name": "plx",
+            "justwatch_technical_name": "plex",
+            "justwatch_monetization_types": ["ADS"],
+        },
+        headers=admin,
+    )
+    assert free.status_code == 201, free.text
+    assert free.json()["kind"] == "AVOD"
+
+    # An explicit kind still wins: the API is not forced to derive.
+    explicit = client.post(
+        "/api/providers",
+        json={
+            "slug": "pay-tv",
+            "name": "Pay TV",
+            "kind": "TVE",
+            "justwatch_monetization_types": ["FLATRATE"],
+        },
+        headers=admin,
+    )
+    assert explicit.status_code == 201, explicit.text
+    assert explicit.json()["kind"] == "TVE"

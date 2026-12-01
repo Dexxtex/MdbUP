@@ -41,6 +41,7 @@ from app.domain.enums import (
     SnapshotStatus,
 )
 from app.domain.errors import ConflictError, NotFoundError, SourceUnavailableError
+from app.domain.monetization import primary_offer_type
 from app.repositories import audit
 from app.repositories import availability as availability_repo
 from app.repositories import collections as collections_repo
@@ -572,6 +573,14 @@ def _acquire_recently_detected(
         )
     window_days = int(filters.get("window_days") or 14)
     window_days = max(1, min(window_days, 90))
+    # The source collection's own offer types: a rental catalogue never had
+    # FLATRATE rows, so the old hardcoded filter returned nothing for it.
+    supported = {value.value for value in OfferType}
+    allowed_availability_types = [
+        str(value).upper()
+        for value in (source_collection.offer_types or [])
+        if str(value).upper() in supported
+    ] or sorted(supported)
     baseline_at = db.scalar(
         select(func.min(CollectionSnapshot.started_at)).where(
             CollectionSnapshot.collection_id == source_id,
@@ -589,7 +598,7 @@ def _acquire_recently_detected(
                 .where(
                     Availability.provider_id == collection.provider_id,
                     Availability.country_code == collection.country_code,
-                    Availability.offer_type == OfferType.FLATRATE.value,
+                    Availability.offer_type.in_(allowed_availability_types),
                     Media.media_type == collection.media_type,
                     Availability.first_seen_at > baseline_at,
                     Availability.first_seen_at >= cutoff,
@@ -909,6 +918,7 @@ def _finalize(
     unresolved_count = 0
     media_duplicates = 0
     seen_media: set[uuid.UUID] = set()
+    preferred_types = [str(value).upper() for value in (collection.offer_types or [])]
     rows: list[tuple[NormalizedItem, uuid.UUID | None, ResolutionStatus, str | None]] = []
     for item in deduplicated.items:
         status = normalization.resolution_status(item)
@@ -931,19 +941,24 @@ def _finalize(
             # Upcoming titles are not available yet: they must not enter the
             # availability history that drives the "appena rilevati" derivation.
             if item.availability_status != AvailabilityStatus.UPCOMING.value:
-                availability_repo.upsert_observed(
-                    db,
-                    media_id=media.id,
-                    provider_id=collection.provider_id,
-                    country_code=collection.country_code,
-                    offer_type=str((collection.offer_types or [OfferType.FLATRATE.value])[0]),
-                    source_id=collection.source_id,
-                    first_seen_at=snapshot.started_at,
-                    metadata={
-                        "source": connector.key,
-                        "collection_id": str(collection.id),
-                    },
-                )
+                # The row records the item's own offer type, picked with the
+                # provider's measured order as preference: a rental-only title
+                # inside a mixed collection must not be filed as flatrate.
+                offer_type = primary_offer_type(item.offer_types, preferred_types)
+                if offer_type is not None:
+                    availability_repo.upsert_observed(
+                        db,
+                        media_id=media.id,
+                        provider_id=collection.provider_id,
+                        country_code=collection.country_code,
+                        offer_type=offer_type,
+                        source_id=collection.source_id,
+                        first_seen_at=snapshot.started_at,
+                        metadata={
+                            "source": connector.key,
+                            "collection_id": str(collection.id),
+                        },
+                    )
             # Two different identity keys can resolve to the same media row
             # (tmdb vs imdb); the snapshot allows one row per media.
             if media.id in seen_media:

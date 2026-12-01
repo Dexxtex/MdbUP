@@ -202,6 +202,8 @@ def _mock_mdblist(remote_ids: list[int]) -> None:
 
 @respx.mock
 def test_sources_expose_the_justwatch_runtime_block(client, admin, seeded, app_settings) -> None:
+    from app.domain.justwatch import PROVIDER_MAPPINGS
+
     _mock_packages()
     _sync_justwatch(app_settings)
 
@@ -217,7 +219,7 @@ def test_sources_expose_the_justwatch_runtime_block(client, admin, seeded, app_s
     assert "CHART" in block["supported_kinds"]
     assert "UPCOMING" in block["supported_kinds"]
     assert {"FLATRATE", "ADS", "BUY", "FREE", "RENT"} <= set(block["supported_offer_types"])
-    assert len(block["mappings"]) == 12
+    assert len(block["mappings"]) == len(PROVIDER_MAPPINGS) == 16
     mapping = next(item for item in block["mappings"] if item["provider_slug"] == "netflix")
     assert mapping["external_id"] == "nfx"
     assert mapping["technical_name"] == "netflix"
@@ -505,3 +507,49 @@ def test_snapshot_items_expose_availability_and_offer_types(client, admin, seede
     item = body["items"][0]
     assert item["availability_status"] == "UPCOMING"
     assert item["source_offer_types"] == ["FLATRATE"]
+
+
+@respx.mock
+def test_justwatch_collection_defaults_to_the_measured_profile(
+    client, admin, seeded, app_settings
+) -> None:
+    """No FLATRATE default: the collection takes the provider's measured types."""
+    from sqlalchemy import select
+
+    from app.db.models import ProviderMapping
+    from app.db.session import session_scope
+
+    _mock_packages()
+    _sync_justwatch(app_settings)
+    with session_scope() as session:
+        mapping = session.scalar(
+            select(ProviderMapping).where(ProviderMapping.external_provider_id == "nfx")
+        )
+        assert mapping is not None
+        metadata = dict(mapping.metadata_json or {})
+        # Declared and measured disagree: the measurement must win.
+        metadata["monetization_types"] = ["FLATRATE"]
+        metadata["monetization_profile"] = {"RENT": 5, "BUY": 2}
+        mapping.metadata_json = metadata
+
+    provider_id = _provider_id(client, "netflix")
+    response = client.post(
+        "/api/collections",
+        json={
+            "source_key": "justwatch",
+            "provider_id": provider_id,
+            "media_type": "MOVIE",
+            "name": "Netflix — Catalogo misurato",
+            "slug": "netflix-catalogo-misurato",
+            "kind": "CATALOG",
+        },
+        headers=admin,
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    # Measured order first, declared capability appended: the API default keeps
+    # a tail-only type (declared FLATRATE, zero titles in the sample) without
+    # letting it lead.
+    assert body["offer_types"] == ["RENT", "BUY", "FLATRATE"]
+    assert body["filters"]["offer_types"] == ["RENT", "BUY", "FLATRATE"]

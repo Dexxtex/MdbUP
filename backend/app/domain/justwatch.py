@@ -2,9 +2,11 @@
 
 The public endpoint identifies a package by ``shortName`` and ``technicalName``.
 The mapping below was verified live against ``packages(country: IT, platform:
-WEB)`` on 2026-11-18. It is static reference data, not a substitute for the
-periodic ``justwatch-collections`` verification: the CLI still re-checks every
-package and updates the persisted mapping.
+WEB)``: the first twelve on 2026-11-18, the four marketplaces on 2026-11-30
+(``amz``/``amazon``, ``itu``/``itunes``, ``chi``/``chili``, ``plx``/``plex``).
+It is static reference data, not a substitute for the periodic
+``justwatch-collections`` verification: the CLI still re-checks every package
+and updates the persisted mapping.
 """
 
 from __future__ import annotations
@@ -39,6 +41,15 @@ PROVIDER_MAPPINGS: tuple[JustWatchProviderMapping, ...] = (
     # subscription catalogue.
     JustWatchProviderMapping("rakuten-tv", "wki", "wuaki", ("ADS", "BUY", "RENT")),
     JustWatchProviderMapping("mubi", "mbi", "mubi", ("FLATRATE",)),
+    # Marketplaces verified live on 2026-11-30. Catalogue measured the same day
+    # (IT): amz 17193, itu 13024, chi 5721, plx 5607 titles. They only became
+    # reachable after the payment profile stopped defaulting to FLATRATE.
+    JustWatchProviderMapping("amazon-video", "amz", "amazon", ("BUY", "RENT")),
+    JustWatchProviderMapping(
+        "apple-tv-store", "itu", "itunes", ("BUY", "FLATRATE", "FREE", "RENT")
+    ),
+    JustWatchProviderMapping("chili", "chi", "chili", ("BUY", "RENT")),
+    JustWatchProviderMapping("plex", "plx", "plex", ("ADS", "RENT")),
 )
 
 MAPPING_BY_SLUG = {mapping.slug: mapping for mapping in PROVIDER_MAPPINGS}

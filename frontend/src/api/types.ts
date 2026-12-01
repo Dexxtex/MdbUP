@@ -563,7 +563,11 @@ export interface CollectionCreatePayload {
 export interface ProviderCreatePayload {
   slug: string;
   name: string;
-  kind: "SVOD" | "TVOD" | "AVOD" | "TVE" | "STORE" | "CINEMA" | "CHANNEL";
+  /**
+   * Derivable: il backend lo ricava dai tipi di offerta JustWatch
+   * (`derive_provider_kind`). Un valore esplicito vince ancora.
+   */
+  kind?: "SVOD" | "TVOD" | "AVOD" | "TVE" | "STORE" | "CINEMA" | "CHANNEL";
   logo_url?: string;
   website_url?: string;
   tmdb_movie_id?: string;

@@ -10,7 +10,7 @@ def test_export_contains_no_secrets_and_import_is_idempotent(client, admin, seed
     assert exported.status_code == 200, exported.text
     payload = exported.json()
     assert payload["version"] == 1
-    assert len(payload["providers"]) == 12
+    assert len(payload["providers"]) == 16
     assert len(payload["collections"]) == 23
     serialized = json.dumps(payload).lower()
     for forbidden in ("ciphertext", "api_key", "app_encryption", "password", "bearer "):
@@ -20,7 +20,7 @@ def test_export_contains_no_secrets_and_import_is_idempotent(client, admin, seed
     imported = client.post("/api/config/import", json=payload, headers=admin)
     assert imported.status_code == 200, imported.text
     result = imported.json()
-    assert result["providers"] == 12
+    assert result["providers"] == 16
     assert result["collections"] == 23
     assert result["bindings"] == 0
     assert result["settings"] >= 1
@@ -28,7 +28,7 @@ def test_export_contains_no_secrets_and_import_is_idempotent(client, admin, seed
     collections = client.get("/api/collections").json()
     assert collections["total"] == 23
     providers = client.get("/api/providers").json()
-    assert providers["total"] == 12
+    assert providers["total"] == 16
 
 
 def test_import_rejects_unknown_version(client, admin, seeded) -> None:

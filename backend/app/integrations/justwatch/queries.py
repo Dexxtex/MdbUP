@@ -122,6 +122,18 @@ query StreamingCharts(
     + FRAGMENT_TITLE
 )
 
+# Country coverage: the endpoint's own locale list. ``packages`` never fails
+# for an unknown country (a default fallback set comes back), so this is the
+# only authoritative gate. Measured 2026-11-30: 139 countries, 111 ISO codes
+# out (CN, VN, IR, PR, KZ, ... get 5 phantom providers from ``packages``).
+QUERY_LOCALES = """
+query Locales {
+  locales {
+    country
+  }
+}
+"""
+
 QUERY_HEALTHCHECK = """
 query Healthcheck {
   __typename

@@ -335,3 +335,55 @@ def test_identical_snapshot_reuses_items_and_preserves_catalog_changes(session: 
         ("REMOVED", "Titolo"),
     }
     assert session.scalar(select(func.count()).select_from(CollectionSnapshot)) == 3
+
+
+def test_availability_records_the_item_offer_type_not_the_collection(session: Session) -> None:
+    """One row per title, filed with its own payment type.
+
+    The collection order is only a preference: a rental title inside a mixed
+    collection keeps RENT, so the availability history stays truthful for store
+    and ad-supported providers.
+    """
+    from sqlalchemy import select
+
+    from app.db.models import Availability
+
+    collection = _collection(session)
+    collection.offer_types = ["FLATRATE", "FREE"]
+    session.flush()
+    pages = [
+        _page(
+            [
+                _raw(301),  # FLATRATE
+                RawItem(
+                    source_item_id="302",
+                    media_type=MediaType.MOVIE,
+                    title="Gratis",
+                    year=2021,
+                    tmdb_id=302,
+                    imdb_id=None,
+                    offer_types=frozenset({"FREE"}),
+                    source_payload={"id": 302, "_offer_types": ["FREE"]},
+                ),
+                RawItem(
+                    source_item_id="303",
+                    media_type=MediaType.MOVIE,
+                    title="A noleggio",
+                    year=2022,
+                    tmdb_id=303,
+                    imdb_id=None,
+                    offer_types=frozenset({"RENT"}),
+                    source_payload={"id": 303, "_offer_types": ["RENT"]},
+                ),
+            ],
+            next_cursor=None,
+            total_pages=None,
+        )
+    ]
+    acquisition.acquire_collection(session, collection.id, FakeConnector(pages=pages))
+
+    rows = session.scalars(
+        select(Availability).where(Availability.provider_id == collection.provider_id)
+    ).all()
+    by_media = {row.media_id: row.offer_type for row in rows}
+    assert sorted(by_media.values()) == ["FLATRATE", "FREE", "RENT"]
