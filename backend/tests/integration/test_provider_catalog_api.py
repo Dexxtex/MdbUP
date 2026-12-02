@@ -56,6 +56,7 @@ def _popular_payload(show: bool) -> dict:
     Netflix (``nfx``) offers a movie and a show; Disney+ (``dnp``) only a
     movie: the probe must classify nfx as ``both`` and dnp as ``movie``.
     """
+
     def node(node_id: str, object_type: str, title: str, short: str, name: str) -> dict:
         return {
             "id": node_id,
@@ -111,9 +112,7 @@ def _mock_justwatch(*, locales: tuple[str, ...] = ("IT",), packages: dict | None
         if "popularTitles" in query:
             variables = payload.get("variables") or {}
             object_types = (variables.get("filter") or {}).get("objectTypes") or []
-            return httpx.Response(
-                200, json={"data": _popular_payload(show="SHOW" in object_types)}
-            )
+            return httpx.Response(200, json={"data": _popular_payload(show="SHOW" in object_types)})
         return httpx.Response(
             200, json={"data": packages if packages is not None else _packages_payload()}
         )

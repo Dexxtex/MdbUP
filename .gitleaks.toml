@@ -1,0 +1,16 @@
+# gitleaks: config per il repo.
+#
+# Il default config segnala le chiavi generiche anche quando il valore e' un
+# segnaposto: `.env.example` e' il template pubblico dei nomi di variabile
+# (es. APP_ENCRYPTION_KEY=CHANGE_ME_BASE64_32_BYTES), non un segreto. Le
+# credenziali reali vivono fuori dal repo o come Docker secrets.
+#
+# Verificato in CI: la run `workflow_dispatch` scansiona la storia completa e
+# senza questa allowlist falliva con un finding generic-api-key su .env.example.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Template pubblico degli env: solo nomi di variabili e segnaposto"
+paths = ['''\.env\.example$''']
