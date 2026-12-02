@@ -58,7 +58,7 @@ const CANDIDATES = {
   total: 2,
 };
 
-test("ricerca e menù a tendina del catalogo sono un unico controllo", async ({ page }) => {
+test("la scelta dal catalogo è una cascata: fonte, contenuto, provider", async ({ page }) => {
   const api = new ApiMock(page);
   mockAuthenticatedSession(api);
   mockAppShell(api);
@@ -79,8 +79,23 @@ test("ricerca e menù a tendina del catalogo sono un unico controllo", async ({ 
   await page.goto("/app/providers");
   await page.getByRole("button", { name: "Aggiungi provider" }).click();
 
-  const picker = page.getByLabel("Cerca o scegli un provider");
-  await expect(picker).toBeVisible();
+  // 1. fonte: solo le fonti con candidi a catalogo; TVDB non ha elenco streaming
+  const card = page.getByTestId("provider-create-card");
+  const tmdbChip = card.getByRole("button", { name: "TMDb", exact: true });
+  const justwatchChip = card.getByRole("button", { name: "JustWatch", exact: true });
+  await expect(tmdbChip).toBeVisible();
+  await expect(justwatchChip).toBeVisible();
+  await expect(tmdbChip).toHaveAttribute("aria-pressed", "true");
+  await expect(card.getByRole("button", { name: "TVDB", exact: true })).toHaveCount(0);
+
+  // 2. contenuto: esiste solo dove la fonte distingue i media
+  const serieChip = card.getByRole("button", { name: "Serie TV", exact: true });
+  const filmChip = card.getByRole("button", { name: "Film", exact: true });
+  await expect(filmChip).toBeVisible();
+  await expect(serieChip).toBeVisible();
+  await expect(filmChip).toHaveAttribute("aria-pressed", "true");
+
+  const picker = card.getByLabel("Provider", { exact: true });
   await expect(page.getByLabel("Provider disponibili")).toHaveCount(0); // niente select separata
 
   // i campi ID manuali non ci sono più: senza scelta dal catalogo non si crea nulla
@@ -93,14 +108,14 @@ test("ricerca e menù a tendina del catalogo sono un unico controllo", async ({ 
   const listbox = page.getByRole("listbox", { name: "Provider disponibili" });
   await expect(listbox).toBeVisible();
   await expect(listbox.getByRole("group", { name: "TMDb" })).toBeVisible();
-  await expect(listbox.getByRole("group", { name: "JustWatch" })).toBeVisible();
-  // fonte > categoria (tipo di catalogo coperto)
+  await expect(listbox.getByRole("group", { name: "JustWatch" })).toHaveCount(0);
+  // dentro la fonte, la categoria (tipo di catalogo coperto)
   await expect(listbox.getByRole("group", { name: "Film e serie" })).toBeVisible();
   await expect(listbox.getByRole("group", { name: "Solo film" })).toBeVisible();
-  await expect(listbox.getByRole("group", { name: "Pacchetti della fonte" })).toBeVisible();
+  await expect(listbox.getByRole("option")).toHaveCount(2);
 
   await picker.fill("disney");
-  await expect(listbox.getByRole("option")).toHaveCount(2);
+  await expect(listbox.getByRole("option")).toHaveCount(1);
   // il candidato scelto arriva da TMDb: "Solo film" perché manca l'ID serie
   await listbox.getByRole("group", { name: "Solo film" }).getByRole("option").first().click();
 
@@ -108,6 +123,24 @@ test("ricerca e menù a tendina del catalogo sono un unico controllo", async ({ 
   await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("disney-plus");
   await expect(page.getByRole("button", { name: "Crea provider" })).toBeEnabled();
   await expect(page.getByLabel("Nome del provider")).toHaveValue("Disney+");
+
+  // cambio contenuto: Serie TV lascia solo i provider con ID serie
+  await serieChip.click();
+  await picker.fill("");
+  await expect(listbox.getByRole("option")).toHaveCount(1);
+  await expect(
+    listbox.getByRole("group", { name: "Film e serie" }).getByRole("option"),
+  ).toHaveText("Netflix");
+
+  // cambio fonte: JustWatch non distingue film e serie, il passo contenuto sparisce
+  await justwatchChip.click();
+  await expect(serieChip).toHaveCount(0);
+  await picker.click();
+  await expect(listbox.getByRole("group", { name: "JustWatch" })).toBeVisible();
+  await expect(listbox.getByRole("group", { name: "Pacchetti della fonte" })).toBeVisible();
+  await expect(listbox.getByRole("option")).toHaveCount(1);
+  await listbox.getByRole("option", { name: "Disney+ (pacchetto)" }).click();
+  await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("disney-plus-jw");
 
   // il catalogo è chiesto per il paese selezionato, non per IT fisso
   await page.getByLabel("Paese").click();

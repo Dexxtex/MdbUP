@@ -51,6 +51,9 @@ export function ProviderCatalogPicker<T extends CatalogOption>({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // La chiusura al blur è differita per far arrivare il mousedown di un'opzione;
+  // se il campo torna attivo prima del timer, la chiusura pendente si annulla.
+  const closeTimerRef = useRef<number | null>(null);
 
   const flat = useMemo(
     () => groups.flatMap((group) => group.categories.flatMap((category) => category.items)),
@@ -107,13 +110,24 @@ export function ProviderCatalogPicker<T extends CatalogOption>({
         aria-activedescendant={open && activeItem ? `${id}-option-${activeItem.key}` : undefined}
         value={value}
         placeholder={placeholder}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (closeTimerRef.current !== null) {
+            window.clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+          }
+          setOpen(true);
+        }}
         onChange={(event) => {
           onChange(event.target.value);
           setOpen(true);
         }}
         onKeyDown={handleKeyDown}
-        onBlur={() => window.setTimeout(() => setOpen(false), 0)}
+        onBlur={() => {
+          closeTimerRef.current = window.setTimeout(() => {
+            closeTimerRef.current = null;
+            setOpen(false);
+          }, 0);
+        }}
       />
       {open && flat.length > 0 ? (
         <ul

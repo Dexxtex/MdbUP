@@ -32,6 +32,12 @@ import { StatusPill } from "../components/ui/status-pill";
 import { Timestamp } from "../components/ui/time";
 import { formatNumber } from "../lib/format";
 import { hasJustWatchMapping } from "../lib/justwatch";
+import {
+  catalogMediaOptions,
+  catalogSourceOptions,
+  filterCatalogCandidates,
+  type CatalogMediaKind,
+} from "../lib/provider-catalog-filter";
 import { IconBuilding, IconGrid, IconLayers, IconTrash } from "../components/ui/icons";
 import { ProviderMatrix } from "../components/providers/provider-matrix";
 import { useCountry } from "../app/country-context";
@@ -51,7 +57,15 @@ const KNOWN_PROVIDERS = [
   "RaiPlay",
 ];
 
-const PROVIDER_SOURCE_ORDER = ["tmdb", "justwatch", "tvdb"] as const;
+/** Etichette dei contenuti del selettore, per chiave del filtro catalogo. */
+const MEDIA_LABELS = { movie: "Film", tv: "Serie TV" } as const;
+
+/** Nessun candidato: riferimento stabile per i memo del catalogo. */
+const EMPTY_CANDIDATES: readonly ProviderCandidate[] = [];
+
+/** Come si chiama la fonte nel selettore e nel menu. */
+const sourceLabel = (source: string) =>
+  source === "tmdb" ? "TMDb" : source === "justwatch" ? "JustWatch" : "TVDB";
 
 /** Categorie del menu: che tipo di catalogo copre il candidato, per fonte. */
 const CATEGORY_ORDER = [
@@ -423,34 +437,59 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
   const catalog = useProviderCatalog(country);
   const [candidateKey, setCandidateKey] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
+  // I due selettori sopra il provider: la fonte del catalogo e il contenuto
+  // che interessa. Lo stato è solo la scelta esplicita dell'operatore; il
+  // default (prima fonte arrivata, primo contenuto disponibile) è derivato.
+  const [sourceKey, setSourceKey] = useState<string | null>(null);
+  const [mediaKind, setMediaKind] = useState<CatalogMediaKind | null>(null);
 
-  const candidates = useMemo(() => {
+  const allCandidates = catalog.data?.items ?? EMPTY_CANDIDATES;
+  const sourceOptions = useMemo(
+    () => catalogSourceOptions(allCandidates),
+    [allCandidates],
+  );
+  const activeSource =
+    sourceOptions.find((option) => option.source === sourceKey) ?? sourceOptions[0];
+  const mediaOptions = useMemo(
+    () =>
+      catalogMediaOptions(
+        filterCatalogCandidates(allCandidates, activeSource?.source ?? "", null),
+      ),
+    [allCandidates, activeSource],
+  );
+  const activeMedia =
+    mediaOptions.find((option) => option.kind === mediaKind) ?? mediaOptions[0] ?? null;
+  const selectable = useMemo(
+    () =>
+      filterCatalogCandidates(
+        allCandidates,
+        activeSource?.source ?? "",
+        activeMedia?.kind ?? null,
+      ),
+    [allCandidates, activeSource, activeMedia],
+  );
+
+  const matching = useMemo(() => {
     const needle = catalogQuery.trim().toLocaleLowerCase("it");
-    return (catalog.data?.items ?? []).filter((candidate) =>
+    return selectable.filter((candidate) =>
       candidate.name.toLocaleLowerCase("it").includes(needle),
     );
-  }, [catalog.data, catalogQuery]);
+  }, [selectable, catalogQuery]);
 
-  const sourceLabel = (source: string) =>
-    source === "tmdb" ? "TMDb" : source === "justwatch" ? "JustWatch" : "TVDB";
-
-  const groupedCandidates = useMemo(
-    () =>
-      PROVIDER_SOURCE_ORDER.map((source) => ({
-        source,
-        label: sourceLabel(source),
+  const groupedCandidates = useMemo(() => {
+    if (!activeSource) return [];
+    return [
+      {
+        source: activeSource.source,
+        label: sourceLabel(activeSource.source),
         categories: CATEGORY_ORDER.map((category) => ({
           key: category.key,
           label: category.label,
-          items: candidates.filter(
-            (candidate) =>
-              candidate.source_key === source &&
-              candidateCategory(candidate) === category.key,
-          ),
+          items: matching.filter((candidate) => candidateCategory(candidate) === category.key),
         })).filter((category) => category.items.length > 0),
-      })).filter((group) => group.categories.length > 0),
-    [candidates],
-  );
+      },
+    ];
+  }, [activeSource, matching]);
 
   const chooseCandidate = (key: string) => {
     setCandidateKey(key);
@@ -487,29 +526,78 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
     onClose();
   };
 
+  const emptyCatalogHint =
+    "Nessun provider a catalogo per questo paese: senza una scelta dal catalogo il provider non si può creare.";
+  const poolCount = `${formatNumber(selectable.length)} ${selectable.length === 1 ? "voce" : "voci"}`;
+  const providerHint = catalog.isLoading
+    ? "Sto leggendo il catalogo…"
+    : !activeSource
+      ? emptyCatalogHint
+      : activeMedia
+        ? `${poolCount} di ${sourceLabel(activeSource.source)} ${
+            activeMedia.kind === "movie" ? "per i film" : "per le serie TV"
+          }: scrivi parte del nome o apri il menu. Scegliere una voce compila gli identificativi.`
+        : `${poolCount} di ${sourceLabel(
+            activeSource.source,
+          )}, che non distingue film e serie: scrivi parte del nome o apri il menu. Scegliere una voce compila gli identificativi.`;
+
   return (
     <Card className="mb-6" testId="provider-create-card">
       <div className="mb-3">
         <h2 className="text-lg font-semibold text-ink">Nuovo provider</h2>
         <p className="text-sm text-ink-muted">
           Un provider è un servizio che vuoi monitorare: Netflix, RaiPlay, un servizio locale.
-          Scegliendolo dal catalogo gli identificativi si compilano da soli; puoi anche
-          scriverli a mano. Servono almeno un identificativo TMDb o JustWatch perché il
-          provider possa avere collezioni.
+          Scegli fonte, contenuto e provider dal catalogo: gli identificativi si compilano da
+          soli. Servono almeno un identificativo TMDb o JustWatch perché il provider possa avere
+          collezioni.
         </p>
       </div>
-      <div className="mb-4 rounded-lg border border-line bg-surface-muted p-3">
-        <Field
-          id="provider-catalog-search"
-          label="Cerca o scegli un provider"
-          hint={
-            catalog.isLoading
+      <div className="mb-4 space-y-4 rounded-lg border border-line bg-surface-muted p-3">
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium text-ink">Fonte</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Fonte del catalogo">
+            {sourceOptions.map((option) => (
+              <ToggleChip
+                key={option.source}
+                pressed={activeSource?.source === option.source}
+                onClick={() => setSourceKey(option.source)}
+                title={`${formatNumber(option.count)} voci a catalogo`}
+              >
+                {sourceLabel(option.source)}
+              </ToggleChip>
+            ))}
+          </div>
+          <p className="text-xs text-ink-muted">
+            {catalog.isLoading
               ? "Sto leggendo il catalogo…"
-              : candidates.length === 0
-                ? `Nessun provider a catalogo per questo paese: puoi inserire gli identificativi a mano qui sotto.`
-                : `Scrivi parte del nome o apri il menu (${candidates.length} voci, raggruppate per fonte). Scegliere una voce compila gli identificativi.`
-          }
-        >
+              : sourceOptions.length === 0
+                ? emptyCatalogHint
+                : "La fonte decide quali identificativi offre la scelta: TMDb porta gli ID per film e serie, JustWatch i package con le offerte."}
+          </p>
+        </div>
+
+        {mediaOptions.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-ink">Contenuto</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Contenuto del catalogo">
+              {mediaOptions.map((option) => (
+                <ToggleChip
+                  key={option.kind}
+                  pressed={activeMedia?.kind === option.kind}
+                  onClick={() => setMediaKind(option.kind)}
+                  title={`${formatNumber(option.count)} voci a catalogo`}
+                >
+                  {MEDIA_LABELS[option.kind]}
+                </ToggleChip>
+              ))}
+            </div>
+            <p className="text-xs text-ink-muted">
+              I provider con entrambi gli identificativi compaiono in entrambe le scelte.
+            </p>
+          </div>
+        ) : null}
+
+        <Field id="provider-catalog-search" label="Provider" hint={providerHint}>
           <ProviderCatalogPicker
             id="provider-catalog-search"
             value={catalogQuery}
