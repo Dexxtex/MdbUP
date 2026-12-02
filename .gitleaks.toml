@@ -5,12 +5,14 @@
 # (es. APP_ENCRYPTION_KEY=CHANGE_ME_BASE64_32_BYTES), non un segreto. Le
 # credenziali reali vivono fuori dal repo o come Docker secrets.
 #
-# Verificato in CI: la run `workflow_dispatch` scansiona la storia completa e
-# senza questa allowlist falliva con un finding generic-api-key su .env.example.
+# Sintassi: tabella legacy `[allowlist]`, non `[[allowlists]]`. La action
+# `gitleaks/gitleaks-action@v2` (SHA ff98106e) pinna gitleaks 8.24.3, che
+# ignora la forma scoped piu' recente: verificato in CI il 2026-12-02, con
+# `[[allowlists]]` il config veniva caricato ma il finding restava.
 
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Template pubblico degli env: solo nomi di variabili e segnaposto"
 paths = ['''\.env\.example$''']
