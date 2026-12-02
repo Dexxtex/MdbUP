@@ -29,21 +29,27 @@ def app_settings(tmp_path, monkeypatch) -> Iterator[object]:
     monkeypatch.setenv("COOKIE_SECURE", "false")
     monkeypatch.setenv("LOG_FORMAT", "console")
     monkeypatch.setenv("REDIS_URL", "")
+    # The JustWatch throttle protects the real endpoint, not respx: without
+    # this every catalog probe costs its calls × 1s of sleep.
+    monkeypatch.setenv("JUSTWATCH_MIN_INTERVAL_MS", "0")
 
     from app.api.deps import reset_rate_limiters
     from app.core.config import get_settings
     from app.core.metrics import reset_api_usage
     from app.db.session import reset_engine
+    from app.services.provider_catalog import clear_media_scope_cache
 
     get_settings.cache_clear()
     reset_engine()
     reset_rate_limiters()
     reset_api_usage()
+    clear_media_scope_cache()
     yield get_settings()
     get_settings.cache_clear()
     reset_engine()
     reset_rate_limiters()
     reset_api_usage()
+    clear_media_scope_cache()
 
 
 @pytest.fixture()

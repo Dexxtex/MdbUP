@@ -131,6 +131,12 @@ class Settings(BaseSettings):
     # Local response cache: keyed by query + variables, deep-copied on read.
     justwatch_cache_ttl_seconds: int = 300
     justwatch_cache_max_entries: int = 512
+    # Media probe for the provider catalog: JustWatch has no package-per-media
+    # endpoint, so scope is observed from popularTitles. One unfiltered page per
+    # media, then up to N filtered pages over the unobserved packages (their
+    # smaller universe surfaces their own long tail). Measured on IT: 8 calls
+    # classify 88 movie / 62 tv of 138 packages, the rest stays "unknown".
+    justwatch_media_probe_rounds: int = 3
 
     # Prometheus endpoint: never public. Without a token it answers 503.
     metrics_enabled: bool = True

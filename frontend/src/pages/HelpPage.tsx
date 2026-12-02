@@ -68,9 +68,12 @@ export default function HelpPage() {
                 Apri <Link className="text-accent underline" to="/app/providers">Provider</Link> e
                 scegli prima il <strong>paese</strong> dal menu ISO in alto: catalogo, card, matrice e
                 messaggi seguono quel paese, e la matrice confronta i provider di quel paese.
-                Poi usa <strong>Aggiungi provider</strong> e scegli il servizio dal menu del
-                catalogo, organizzato per fonte e per tipo di catalogo coperto (film e serie,
-                solo film, solo serie): gli identificativi TMDb/JustWatch si compilano da soli. Il campo
+                Poi usa <strong>Aggiungi provider</strong> e percorri le tre scelte del
+                catalogo: <strong>fonte</strong> (TMDb per gli ID per media, JustWatch per i
+                package con le offerte), <strong>contenuto</strong> (Film o Serie TV) e
+                <strong> provider</strong>: gli identificativi si compilano da soli. Il filtro
+                del contenuto di JustWatch arriva dai titoli popolari del paese, e i package
+                non ancora misurati restano in entrambe le scelte. Il campo
                 <strong> Cerca provider</strong> filtra la pagina e apre l’elenco dei provider
                 presenti: se per il paese scelto non ce ne sono, l’elenco non compare.
                 TVDB non espone un elenco streaming: cerca l’azienda per nome nel campo dedicato (il numero si compila da solo) oppure inserisci il Company ID. TVDB fornisce

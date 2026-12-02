@@ -450,13 +450,11 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
   );
   const activeSource =
     sourceOptions.find((option) => option.source === sourceKey) ?? sourceOptions[0];
-  const mediaOptions = useMemo(
-    () =>
-      catalogMediaOptions(
-        filterCatalogCandidates(allCandidates, activeSource?.source ?? "", null),
-      ),
+  const sourceCandidates = useMemo(
+    () => filterCatalogCandidates(allCandidates, activeSource?.source ?? "", null),
     [allCandidates, activeSource],
   );
+  const mediaOptions = useMemo(() => catalogMediaOptions(sourceCandidates), [sourceCandidates]);
   const activeMedia =
     mediaOptions.find((option) => option.kind === mediaKind) ?? mediaOptions[0] ?? null;
   const selectable = useMemo(
@@ -539,7 +537,7 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
           }: scrivi parte del nome o apri il menu. Scegliere una voce compila gli identificativi.`
         : `${poolCount} di ${sourceLabel(
             activeSource.source,
-          )}, che non distingue film e serie: scrivi parte del nome o apri il menu. Scegliere una voce compila gli identificativi.`;
+          )}: scrivi parte del nome o apri il menu. Scegliere una voce compila gli identificativi.`;
 
   return (
     <Card className="mb-6" testId="provider-create-card">
@@ -592,7 +590,11 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
               ))}
             </div>
             <p className="text-xs text-ink-muted">
-              I provider con entrambi gli identificativi compaiono in entrambe le scelte.
+              {sourceCandidates.some(
+                (candidate) => candidate.tmdb_movie_id != null || candidate.tmdb_tv_id != null,
+              )
+                ? "I provider con entrambi gli identificativi compaiono in entrambe le scelte."
+                : "Il filtro arriva dai titoli popolari del paese: i package non ancora misurati compaiono in entrambe le scelte."}
             </p>
           </div>
         ) : null}

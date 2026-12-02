@@ -8,6 +8,20 @@ class MediaType(StrEnum):
     SHOW = "SHOW"
 
 
+class ContentScope(StrEnum):
+    """Which media a provider catalog candidate covers, as the picker needs it.
+
+    ``unknown`` is the honest fallback when no measurement says either way:
+    the picker keeps the candidate visible under both choices instead of
+    hiding a real provider behind an unproven filter.
+    """
+
+    MOVIE = "movie"
+    TV = "tv"
+    BOTH = "both"
+    UNKNOWN = "unknown"
+
+
 class TargetMediaType(StrEnum):
     MOVIE = "MOVIE"
     SHOW = "SHOW"

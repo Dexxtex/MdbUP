@@ -8,6 +8,8 @@ identifier source, never as proof of Italian availability.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.domain.enums import ContentScope, MediaType
 from app.integrations.justwatch.client import JustWatchClient, JustWatchError
 from app.integrations.tmdb.client import TMDbClient, TMDbError
 from app.services import credentials as credentials_service
@@ -24,6 +27,22 @@ logger = get_logger(__name__)
 
 SUPPORTED_COUNTRY = "IT"
 _SOURCE_ORDER = ("tmdb", "justwatch", "tvdb")
+
+# Sample size for the media probe: one page of popularTitles per call.
+_MEDIA_PROBE_PAGE_SIZE = 100
+
+# Observed media scope per country: (monotonic timestamp, scopes). The client
+# cache dies with the client instance (one per request), so the service keeps
+# the probe result alive for the cache TTL. Concurrent catalog opens may probe
+# twice (benign: same answer, no lock held during network).
+_MEDIA_SCOPE_CACHE: dict[str, tuple[float, dict[str, ContentScope]]] = {}
+_MEDIA_SCOPE_LOCK = threading.Lock()
+
+
+def clear_media_scope_cache() -> None:
+    """Test hook: module state, cleared per test by the settings fixture."""
+    with _MEDIA_SCOPE_LOCK:
+        _MEDIA_SCOPE_CACHE.clear()
 
 
 @dataclass(frozen=True)
@@ -58,6 +77,7 @@ class ProviderCandidate:
     logo_url: str | None = None
     country_code: str | None = None
     available_in_country: bool | None = None
+    content_scope: ContentScope | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -75,6 +95,7 @@ class ProviderCandidate:
             "logo_url": self.logo_url,
             "country_code": self.country_code,
             "available_in_country": self.available_in_country,
+            "content_scope": self.content_scope,
         }
 
 
@@ -87,6 +108,105 @@ class ProviderCatalog:
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
     return slug[:80] or "provider"
+
+
+def _classify_scope(*, movie: bool, tv: bool) -> ContentScope:
+    if movie and tv:
+        return ContentScope.BOTH
+    if movie:
+        return ContentScope.MOVIE
+    if tv:
+        return ContentScope.TV
+    return ContentScope.UNKNOWN
+
+
+def _collect_package_short_names(page: Any, observed: set[str]) -> int:
+    """Add the packages offering the page's titles; return how many were new."""
+    before = len(observed)
+    for title in page.titles:
+        for offer in title.offers:
+            if offer.package_short_name:
+                observed.add(offer.package_short_name)
+    return len(observed) - before
+
+
+def _probe_media_scope(
+    client: JustWatchClient,
+    *,
+    country: str,
+    language: str,
+    short_names: frozenset[str],
+    max_rounds: int,
+) -> dict[str, ContentScope]:
+    """Observe which packages serve films and which serve series, per country.
+
+    JustWatch has no package-per-media endpoint (measured: ``packages`` is
+    media-agnostic), so scope comes from sampling ``popularTitles`` per media:
+    one unfiltered page, then filtered pages over the unobserved packages —
+    their smaller universe surfaces their own long tail at the top. Measured
+    live on IT (138 packages, 8 calls): movie 88, tv 62, both 52, movie-only
+    36, tv-only 10; the unobserved rest is ``unknown`` and the picker keeps it
+    visible under both choices instead of hiding a real provider.
+    """
+    if not short_names:
+        return {}
+    observed: dict[MediaType, set[str]] = {MediaType.MOVIE: set(), MediaType.SHOW: set()}
+    for media in (MediaType.MOVIE, MediaType.SHOW):
+        try:
+            page = client.popular_titles(
+                country, language, limit=_MEDIA_PROBE_PAGE_SIZE, object_type=media
+            )
+            _collect_package_short_names(page, observed[media])
+            for _ in range(max(0, max_rounds)):
+                remaining = short_names - observed[media]
+                if not remaining:
+                    break
+                page = client.popular_titles(
+                    country,
+                    language,
+                    limit=_MEDIA_PROBE_PAGE_SIZE,
+                    object_type=media,
+                    packages=sorted(remaining),
+                )
+                if _collect_package_short_names(page, observed[media]) == 0:
+                    break
+        except JustWatchError as exc:
+            # The catalog stays usable: whatever stayed unobserved is unknown.
+            logger.warning(
+                "provider_catalog_justwatch_media_probe_failed",
+                error=type(exc).__name__,
+            )
+            break
+    return {
+        name: _classify_scope(
+            movie=name in observed[MediaType.MOVIE], tv=name in observed[MediaType.SHOW]
+        )
+        for name in short_names
+    }
+
+
+def _media_scope_cached(
+    client: JustWatchClient,
+    *,
+    country: str,
+    settings: Settings,
+    short_names: frozenset[str],
+) -> dict[str, ContentScope]:
+    key = country.upper()
+    with _MEDIA_SCOPE_LOCK:
+        hit = _MEDIA_SCOPE_CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < settings.justwatch_cache_ttl_seconds:
+            return hit[1]
+    scopes = _probe_media_scope(
+        client,
+        country=country,
+        language=settings.justwatch_language,
+        short_names=short_names,
+        max_rounds=settings.justwatch_media_probe_rounds,
+    )
+    with _MEDIA_SCOPE_LOCK:
+        _MEDIA_SCOPE_CACHE[key] = (time.monotonic(), scopes)
+    return scopes
 
 
 def _tmdb_candidates(
@@ -132,6 +252,11 @@ def _tmdb_candidates(
                     "logo_url": logo,
                     "country_code": country,
                     "available": True,
+                    # TMDb states the media directly: the provider is in the
+                    # movie list, the tv list, or both.
+                    "content_scope": _classify_scope(
+                        movie=provider_id in movie, tv=provider_id in tv
+                    ),
                 },
             )
         )
@@ -165,6 +290,11 @@ def _justwatch_candidates(
                 0,
             )
         packages = client.list_packages(country)
+        short_names = frozenset(package.short_name for package in packages)
+        # Scope per package from the observed media probe (cached per country).
+        scopes = _media_scope_cached(
+            client, country=country, settings=settings, short_names=short_names
+        )
     except JustWatchError as exc:
         logger.warning("provider_catalog_justwatch_failed", error=type(exc).__name__)
         return [], SourceDiscovery("justwatch", "ERROR", "JustWatch non ha risposto correttamente.")
@@ -180,6 +310,7 @@ def _justwatch_candidates(
                 "justwatch_monetization_types": tuple(package.monetization_types),
                 "country_code": country,
                 "available": True,
+                "content_scope": scopes.get(package.short_name, ContentScope.UNKNOWN),
             },
         )
         for package in packages
@@ -235,6 +366,7 @@ def _candidate_from_row(
         logo_url=row.get("logo_url"),
         country_code=country if row.get("available") is True else None,
         available_in_country=row.get("available"),
+        content_scope=row.get("content_scope"),
     )
 
 

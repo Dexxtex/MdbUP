@@ -609,6 +609,8 @@ export interface ProviderCandidate {
   logo_url: string | null;
   country_code: string | null;
   available_in_country: boolean | null;
+  /** Which media the candidate covers, measured per source; null = unknown. */
+  content_scope: "movie" | "tv" | "both" | "unknown" | null;
 }
 
 export interface ProviderCatalogSource {

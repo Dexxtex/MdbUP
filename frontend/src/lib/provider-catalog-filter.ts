@@ -1,17 +1,18 @@
 /**
  * Il catalogo dei provider come cascata di tre scelte: fonte → contenuto → voce.
  *
- * Tutto è derivato dai dati, non dai nomi delle fonti: le opzioni di fonte sono
- * i `source_key` presenti tra i candidi (il backend li ordina già tmdb,
- * justwatch, tvdb), e il contenuto esiste solo dove i candidi dichiarano un
- * identificativo per media. Un package JustWatch non distingue film e serie,
- * quindi per quella fonte l'elenco dei contenuti è vuoto e il passo non si
- * può scegliere, tanto meno filtrare: nasconderlo è la scelta onesta.
+ * Tutto è derivato dai candidi, non dai nomi delle fonti: le opzioni di fonte
+ * sono i `source_key` presenti tra i candidi (il backend li ordina già tmdb,
+ * justwatch, tvdb), e il contenuto segue il `content_scope` che il backend
+ * misura per fonte: TMDb lo dichiara dagli ID, JustWatch lo osserva
+ * campionando i titoli popolari del paese. ``unknown`` resta visibile in
+ * entrambe le scelte: un provider non misurato non deve sparire dietro un
+ * filtro che non lo ha mai smentito.
  */
 
 import type { ProviderCandidate } from "../api/types";
 
-/** Contenuto che un candidato dichiara di coprire, come lo chiede il selettore. */
+/** Contenuto che il selettore chiede: film o serie. */
 export type CatalogMediaKind = "movie" | "tv";
 
 export interface CatalogSourceOption {
@@ -35,17 +36,27 @@ export function catalogSourceOptions(
   return [...counts.entries()].map(([source, count]) => ({ source, count }));
 }
 
+/** Il candidato copre quel contenuto, per lo scope misurato dalla fonte. */
+export function candidateCoversMedia(
+  candidate: ProviderCandidate,
+  kind: CatalogMediaKind,
+): boolean {
+  const scope = candidate.content_scope;
+  if (scope == null || scope === "unknown" || scope === "both") return true;
+  return scope === kind;
+}
+
 /**
- * Contenuti che i candidi dichiarano di coprire. Un candidato con entrambi gli
- * identificativi conta in entrambe le opzioni: sceglierlo da "Film" o da
- * "Serie TV" porta alla stessa voce.
+ * Contenuti offerti dalla scelta: un'opzione esiste quando almeno un candidato
+ * la copre. Un candidato "both" (o non misurato) conta in entrambe: sceglierlo
+ * da "Film" o da "Serie TV" porta alla stessa voce.
  */
 export function catalogMediaOptions(
   items: readonly ProviderCandidate[],
 ): CatalogMediaOption[] {
   const options: CatalogMediaOption[] = [];
-  const movie = items.filter((item) => item.tmdb_movie_id != null).length;
-  const tv = items.filter((item) => item.tmdb_tv_id != null).length;
+  const movie = items.filter((item) => candidateCoversMedia(item, "movie")).length;
+  const tv = items.filter((item) => candidateCoversMedia(item, "tv")).length;
   if (movie > 0) options.push({ kind: "movie", count: movie });
   if (tv > 0) options.push({ kind: "tv", count: tv });
   return options;
@@ -57,9 +68,8 @@ export function filterCatalogCandidates(
   source: string,
   media: CatalogMediaKind | null,
 ): ProviderCandidate[] {
-  return items.filter((item) => {
-    if (item.source_key !== source) return false;
-    if (media === null) return true;
-    return media === "movie" ? item.tmdb_movie_id != null : item.tmdb_tv_id != null;
-  });
+  return items.filter(
+    (item) =>
+      item.source_key === source && (media === null || candidateCoversMedia(item, media)),
+  );
 }

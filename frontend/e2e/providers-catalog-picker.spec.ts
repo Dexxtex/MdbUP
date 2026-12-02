@@ -18,6 +18,7 @@ const CANDIDATES = {
       tvdb_company_id: null,
       logo_url: null,
       justwatch_provider_id: null,
+      content_scope: "both",
     },
     {
       key: "tmdb:337",
@@ -33,6 +34,7 @@ const CANDIDATES = {
       tvdb_company_id: null,
       logo_url: null,
       justwatch_provider_id: null,
+      content_scope: "movie",
     },
     {
       key: "justwatch:dnp",
@@ -48,6 +50,23 @@ const CANDIDATES = {
       tvdb_company_id: null,
       logo_url: null,
       justwatch_provider_id: null,
+      content_scope: "both",
+    },
+    {
+      key: "justwatch:src",
+      name: "Serie Channel (pacchetto)",
+      suggested_slug: "serie-channel",
+      sources: ["justwatch"],
+      source_key: "justwatch",
+      tmdb_movie_id: null,
+      tmdb_tv_id: null,
+      justwatch_short_name: "src",
+      justwatch_technical_name: "seriechannel",
+      justwatch_monetization_types: ["FLATRATE"],
+      tvdb_company_id: null,
+      logo_url: null,
+      justwatch_provider_id: null,
+      content_scope: "tv",
     },
   ],
   sources: [
@@ -132,15 +151,28 @@ test("la scelta dal catalogo è una cascata: fonte, contenuto, provider", async 
     listbox.getByRole("group", { name: "Film e serie" }).getByRole("option"),
   ).toHaveText("Netflix");
 
-  // cambio fonte: JustWatch non distingue film e serie, il passo contenuto sparisce
+  // cambio fonte: i chip restano selezionabili, il filtro è quello misurato
   await justwatchChip.click();
-  await expect(serieChip).toHaveCount(0);
+  await expect(filmChip).toBeEnabled();
+  await expect(serieChip).toBeEnabled();
+  // la scelta contenuto persiste dalla fonte TMDb: Serie TV è premuto
+  await expect(serieChip).toHaveAttribute("aria-pressed", "true");
   await picker.click();
   await expect(listbox.getByRole("group", { name: "JustWatch" })).toBeVisible();
   await expect(listbox.getByRole("group", { name: "Pacchetti della fonte" })).toBeVisible();
+  await expect(listbox.getByRole("option")).toHaveCount(2); // both + solo serie
+
+  // Film: il package solo-serie sparisce, il filtro discrimina davvero
+  await filmChip.click();
+  await picker.click();
   await expect(listbox.getByRole("option")).toHaveCount(1);
-  await listbox.getByRole("option", { name: "Disney+ (pacchetto)" }).click();
-  await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("disney-plus-jw");
+  await expect(listbox.getByRole("option")).toHaveText("Disney+ (pacchetto)");
+
+  // Serie TV: entrambi i package; sceglie il solo-serie
+  await serieChip.click();
+  await picker.click();
+  await listbox.getByRole("option", { name: "Serie Channel (pacchetto)" }).click();
+  await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("serie-channel");
 
   // il catalogo è chiesto per il paese selezionato, non per IT fisso
   await page.getByLabel("Paese").click();

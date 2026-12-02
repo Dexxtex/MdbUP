@@ -162,6 +162,8 @@ class ProviderCandidateOut(BaseModel):
     logo_url: str | None = None
     country_code: str | None = None
     available_in_country: bool | None = None
+    # Which media the candidate covers: "movie" | "tv" | "both" | "unknown".
+    content_scope: str | None = None
 
 
 class ProviderCatalogSourceOut(BaseModel):

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ProviderCandidate } from "../api/types";
 import {
+  candidateCoversMedia,
   catalogMediaOptions,
   catalogSourceOptions,
   filterCatalogCandidates,
@@ -23,6 +24,7 @@ function candidate(overrides: Partial<ProviderCandidate>): ProviderCandidate {
     logo_url: null,
     country_code: null,
     available_in_country: null,
+    content_scope: null,
     ...overrides,
   };
 }
@@ -51,69 +53,85 @@ describe("catalogSourceOptions", () => {
   });
 });
 
+describe("candidateCoversMedia", () => {
+  it("uno scope dichiarato copre solo il suo contenuto", () => {
+    const movieOnly = candidate({ key: "a", content_scope: "movie" });
+    expect(candidateCoversMedia(movieOnly, "movie")).toBe(true);
+    expect(candidateCoversMedia(movieOnly, "tv")).toBe(false);
+  });
+
+  it("both copre entrambi", () => {
+    const both = candidate({ key: "a", content_scope: "both" });
+    expect(candidateCoversMedia(both, "movie")).toBe(true);
+    expect(candidateCoversMedia(both, "tv")).toBe(true);
+  });
+
+  it("unknown e assente restano visibili in entrambe: niente filtro cieco", () => {
+    for (const scope of ["unknown", null] as const) {
+      const unmeasured = candidate({ key: "a", content_scope: scope });
+      expect(candidateCoversMedia(unmeasured, "movie")).toBe(true);
+      expect(candidateCoversMedia(unmeasured, "tv")).toBe(true);
+    }
+  });
+});
+
 describe("catalogMediaOptions", () => {
-  it("dalla stessa fonte offre i contenuti che i candidi dichiarano", () => {
+  it("offre i contenuti che i candidi coprono, con i loro conteggi", () => {
     const items = [
-      candidate({ key: "a", tmdb_movie_id: "8", tmdb_tv_id: "9" }),
-      candidate({ key: "b", tmdb_movie_id: "10" }),
-      candidate({ key: "c" }),
+      candidate({ key: "a", content_scope: "both" }),
+      candidate({ key: "b", content_scope: "movie" }),
+      candidate({ key: "c", content_scope: "unknown" }),
     ];
     expect(catalogMediaOptions(items)).toEqual([
-      { kind: "movie", count: 2 },
-      { kind: "tv", count: 1 },
+      { kind: "movie", count: 3 },
+      { kind: "tv", count: 2 },
     ]);
   });
 
-  it("con soli candidi serie offre solo Serie TV", () => {
-    const items = [candidate({ key: "a", tmdb_tv_id: "9" })];
-    expect(catalogMediaOptions(items)).toEqual([{ kind: "tv", count: 1 }]);
+  it("con soli candidi film offre solo Film", () => {
+    const items = [candidate({ key: "a", content_scope: "movie" })];
+    expect(catalogMediaOptions(items)).toEqual([{ kind: "movie", count: 1 }]);
   });
 
-  it("i package senza identificativi per media non offrono contenuti", () => {
-    const items = [
-      candidate({
-        key: "a",
-        source_key: "justwatch",
-        justwatch_short_name: "nfx",
-      }),
-    ];
-    expect(catalogMediaOptions(items)).toEqual([]);
+  it("senza candidi non offre contenuti", () => {
+    expect(catalogMediaOptions([])).toEqual([]);
   });
 });
 
 describe("filterCatalogCandidates", () => {
   const items = [
-    candidate({ key: "movie-both", source_key: "tmdb", tmdb_movie_id: "8", tmdb_tv_id: "9" }),
-    candidate({ key: "movie-only", source_key: "tmdb", tmdb_movie_id: "10" }),
-    candidate({ key: "tv-only", source_key: "tmdb", tmdb_tv_id: "11" }),
-    candidate({ key: "package", source_key: "justwatch", justwatch_short_name: "nfx" }),
+    candidate({ key: "both", source_key: "tmdb", content_scope: "both" }),
+    candidate({ key: "movie-only", source_key: "tmdb", content_scope: "movie" }),
+    candidate({ key: "tv-only", source_key: "tmdb", content_scope: "tv" }),
+    candidate({ key: "unmeasured", source_key: "justwatch", content_scope: "unknown" }),
+    candidate({ key: "package", source_key: "justwatch", content_scope: "both" }),
   ];
 
   it("senza contenuto mostra tutti i candidi della fonte", () => {
     expect(filterCatalogCandidates(items, "tmdb", null).map((item) => item.key)).toEqual([
-      "movie-both",
+      "both",
       "movie-only",
       "tv-only",
     ]);
   });
 
-  it("il contenuto Film tiene anche i candidi con entrambi gli identificativi", () => {
+  it("il contenuto Film tiene both, movie-only e i non misurati", () => {
     expect(filterCatalogCandidates(items, "tmdb", "movie").map((item) => item.key)).toEqual([
-      "movie-both",
+      "both",
       "movie-only",
     ]);
+    expect(
+      filterCatalogCandidates(items, "justwatch", "movie").map((item) => item.key),
+    ).toEqual(["unmeasured", "package"]);
   });
 
-  it("il contenuto Serie TV tiene anche i candidi con entrambi gli identificativi", () => {
+  it("il contenuto Serie TV tiene both, tv-only e i non misurati", () => {
     expect(filterCatalogCandidates(items, "tmdb", "tv").map((item) => item.key)).toEqual([
-      "movie-both",
+      "both",
       "tv-only",
     ]);
-  });
-
-  it("per una fonte senza contenuti il filtro media non cambia nulla", () => {
-    expect(filterCatalogCandidates(items, "justwatch", "movie").map((item) => item.key)).toEqual([]);
-    expect(filterCatalogCandidates(items, "justwatch", null).map((item) => item.key)).toEqual([
+    expect(filterCatalogCandidates(items, "justwatch", "tv").map((item) => item.key)).toEqual([
+      "unmeasured",
       "package",
     ]);
   });

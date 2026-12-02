@@ -50,12 +50,56 @@ def _justwatch_payload() -> dict:
     return {"data": _packages_payload()}
 
 
-def _mock_justwatch(*, locales: tuple[str, ...] = ("IT",), packages: dict | None = None) -> None:
-    """Route the GraphQL mock by query: the catalog asks locales, then packages.
+def _popular_payload(show: bool) -> dict:
+    """Canned ``popularTitles`` page for the media probe.
 
-    A single canned response cannot serve both: the client validates the
+    Netflix (``nfx``) offers a movie and a show; Disney+ (``dnp``) only a
+    movie: the probe must classify nfx as ``both`` and dnp as ``movie``.
+    """
+    def node(node_id: str, object_type: str, title: str, short: str, name: str) -> dict:
+        return {
+            "id": node_id,
+            "objectType": object_type,
+            "content": {
+                "title": title,
+                "originalReleaseYear": 2024,
+                "fullPath": "/it/film/film-uno",
+                "runtime": 100,
+                "externalIds": {"imdbId": None, "tmdbId": None},
+            },
+            "offers": [
+                {
+                    "monetizationType": "FLATRATE",
+                    "presentationType": None,
+                    "standardWebURL": "https://www.justwatch.com/it",
+                    "package": {"clearName": name, "shortName": short},
+                }
+            ],
+        }
+
+    if show:
+        nodes = [node("ts1", "SHOW", "Serie Uno", "nfx", "Netflix")]
+    else:
+        nodes = [
+            node("tm1", "MOVIE", "Film Uno", "nfx", "Netflix"),
+            node("tm2", "MOVIE", "Film Due", "dnp", "Disney+"),
+        ]
+    return {
+        "popularTitles": {
+            "totalCount": len(nodes),
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "edges": [{"node": item} for item in nodes],
+        }
+    }
+
+
+def _mock_justwatch(*, locales: tuple[str, ...] = ("IT",), packages: dict | None = None) -> None:
+    """Route the GraphQL mock by query: locales, popularTitles, then packages.
+
+    A single canned response cannot serve them: the client validates the
     payload shape and a ``packages`` answer to the ``locales`` query is a
-    schema-drift error.
+    schema-drift error. ``popularTitles`` feeds the media-scope probe: the
+    filter's ``objectTypes`` selects the movie or show page.
     """
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -64,6 +108,12 @@ def _mock_justwatch(*, locales: tuple[str, ...] = ("IT",), packages: dict | None
         if "locales" in query:
             rows = [{"country": code} for code in locales]
             return httpx.Response(200, json={"data": {"locales": rows}})
+        if "popularTitles" in query:
+            variables = payload.get("variables") or {}
+            object_types = (variables.get("filter") or {}).get("objectTypes") or []
+            return httpx.Response(
+                200, json={"data": _popular_payload(show="SHOW" in object_types)}
+            )
         return httpx.Response(
             200, json={"data": packages if packages is not None else _packages_payload()}
         )
@@ -108,6 +158,10 @@ def test_catalog_keeps_tmdb_and_justwatch_separate(client, admin, app_settings) 
     assert netflix_jw["tmdb_movie_id"] is None
     assert netflix_jw["justwatch_short_name"] == "nfx"
     assert netflix_jw["sources"] == ["justwatch"]
+    # Media scope: the probe observed nfx on a movie and a show page, dnp only
+    # on the movie page (the show round over ["dnp"] returns no dnp offer).
+    assert netflix_jw["content_scope"] == "both"
+    assert netflix_tmdb["content_scope"] == "both"
     disney_tmdb = next(
         item
         for item in body["items"]
@@ -118,12 +172,25 @@ def test_catalog_keeps_tmdb_and_justwatch_separate(client, admin, app_settings) 
         for item in body["items"]
         if item["name"] == "Disney+" and item["source_key"] == "justwatch"
     )
+    assert disney_tmdb["content_scope"] == "movie"
+    assert disney_jw["content_scope"] == "movie"
     assert disney_tmdb["tmdb_movie_id"] == "337"
     assert disney_jw["justwatch_short_name"] == "dnp"
     statuses = {item["source_key"]: item for item in body["sources"]}
     assert statuses["tmdb"]["status"] == "OK"
     assert statuses["justwatch"]["status"] == "OK"
     assert statuses["tvdb"]["status"] == "MISSING_CREDENTIAL"
+
+    def popular_calls() -> int:
+        return sum(1 for call in respx.calls if b"popularTitles" in call.request.content)
+
+    probe_calls = popular_calls()
+    # movie page + show page + one filtered round over the unobserved ["dnp"]
+    assert probe_calls == 3, probe_calls
+    # The second open within the cache TTL reuses the probe, no re-sampling.
+    again = client.get("/api/providers/catalog?country=IT")
+    assert again.status_code == 200, again.text
+    assert popular_calls() == probe_calls
 
 
 @respx.mock
@@ -209,3 +276,11 @@ def test_catalog_gates_justwatch_on_locale_coverage(client, admin) -> None:
 
     covered = client.get("/api/providers/catalog?country=IT").json()
     assert any(item["source_key"] == "justwatch" for item in covered["items"])
+    # Phantom packages never show up in the canned sample: they stay
+    # "unknown" instead of being filtered out of both media choices.
+    scopes = {
+        item["justwatch_short_name"]: item["content_scope"]
+        for item in covered["items"]
+        if item["source_key"] == "justwatch"
+    }
+    assert scopes == {"afx": "unknown", "atf": "unknown"}

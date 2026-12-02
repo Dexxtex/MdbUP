@@ -210,7 +210,9 @@ def test_sources_expose_the_justwatch_runtime_block(client, admin, seeded, app_s
     body = client.get("/api/sources").json()
     justwatch = next(item for item in body["items"] if item["key"] == "justwatch")
     block = justwatch["justwatch"]
-    assert block["throttle_ms"] == 1000
+    # The settings fixture drops the throttle to 0 in tests; the block must
+    # report whatever the settings actually say, not the production default.
+    assert block["throttle_ms"] == app_settings.justwatch_min_interval_ms
     assert block["cache_ttl_seconds"] == 300
     assert block["cache_max_entries"] == 512
     assert block["requests_hour"] >= 0
