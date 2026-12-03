@@ -45,7 +45,8 @@ jobs:
               states="$states $service=$health"
             done
             echo "tentativo $i:$states"
-            if ! echo "$states" | grep -qv 'healthy'; then
+            # "unhealthy" contiene la substring "healthy": non usare grep -v.
+            if ! echo "$states" | grep -Eq '=(unhealthy|starting|missing|none)'; then
               break
             fi
             if [ "$i" -eq 90 ]; then
