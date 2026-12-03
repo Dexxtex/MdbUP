@@ -19,6 +19,7 @@ const CANDIDATES = {
       logo_url: null,
       justwatch_provider_id: null,
       content_scope: "both",
+      observed_offer_types: [],
     },
     {
       key: "tmdb:337",
@@ -35,6 +36,7 @@ const CANDIDATES = {
       logo_url: null,
       justwatch_provider_id: null,
       content_scope: "movie",
+      observed_offer_types: [],
     },
     {
       key: "justwatch:dnp",
@@ -51,6 +53,7 @@ const CANDIDATES = {
       logo_url: null,
       justwatch_provider_id: null,
       content_scope: "both",
+      observed_offer_types: ["FLATRATE"],
     },
     {
       key: "justwatch:src",
@@ -67,6 +70,24 @@ const CANDIDATES = {
       logo_url: null,
       justwatch_provider_id: null,
       content_scope: "tv",
+      observed_offer_types: ["FLATRATE", "ADS"],
+    },
+    {
+      key: "justwatch:cst",
+      name: "Cinema Store (pacchetto)",
+      suggested_slug: "cinema-store",
+      sources: ["justwatch"],
+      source_key: "justwatch",
+      tmdb_movie_id: null,
+      tmdb_tv_id: null,
+      justwatch_short_name: "cst",
+      justwatch_technical_name: "cinemastore",
+      justwatch_monetization_types: ["RENT", "BUY"],
+      tvdb_company_id: null,
+      logo_url: null,
+      justwatch_provider_id: null,
+      content_scope: "movie",
+      observed_offer_types: ["RENT", "BUY"],
     },
   ],
   sources: [
@@ -165,14 +186,33 @@ test("la scelta dal catalogo è una cascata: fonte, contenuto, provider", async 
   // Film: il package solo-serie sparisce, il filtro discrimina davvero
   await filmChip.click();
   await picker.click();
-  await expect(listbox.getByRole("option")).toHaveCount(1);
-  await expect(listbox.getByRole("option")).toHaveText("Disney+ (pacchetto)");
+  await expect(listbox.getByRole("option")).toHaveCount(2); // both + solo film
+  await expect(
+    listbox.getByRole("option", { name: "Serie Channel (pacchetto)" }),
+  ).toHaveCount(0);
 
   // Serie TV: entrambi i package; sceglie il solo-serie
   await serieChip.click();
   await picker.click();
   await listbox.getByRole("option", { name: "Serie Channel (pacchetto)" }).click();
   await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("serie-channel");
+
+  // 4. tipo di abbonamento: solo i package con quelle offerte osservate
+  await filmChip.click();
+  await picker.click();
+  await expect(listbox.getByRole("option")).toHaveCount(2); // dnp + cst
+  const rentChip = card.getByRole("button", { name: "Noleggio", exact: true });
+  await rentChip.click();
+  await picker.click();
+  await expect(listbox.getByRole("option")).toHaveCount(1);
+  await expect(listbox.getByRole("option")).toHaveText("Cinema Store (pacchetto)");
+  await listbox.getByRole("option", { name: "Cinema Store (pacchetto)" }).click();
+  await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("cinema-store");
+
+  // togliere il filtro (toggle): tornano tutti i film
+  await rentChip.click();
+  await picker.click();
+  await expect(listbox.getByRole("option")).toHaveCount(2);
 
   // il catalogo è chiesto per il paese selezionato, non per IT fisso
   await page.getByLabel("Paese").click();

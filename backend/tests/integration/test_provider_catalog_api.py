@@ -54,10 +54,14 @@ def _popular_payload(show: bool) -> dict:
     """Canned ``popularTitles`` page for the media probe.
 
     Netflix (``nfx``) offers a movie and a show; Disney+ (``dnp``) only a
-    movie: the probe must classify nfx as ``both`` and dnp as ``movie``.
+    movie: the probe must classify nfx as ``both`` and dnp as ``movie``. The
+    offers carry their monetization type, so the same pass observes nfx as
+    ``FLATRATE`` and dnp as ``BUY``.
     """
 
-    def node(node_id: str, object_type: str, title: str, short: str, name: str) -> dict:
+    def node(
+        node_id: str, object_type: str, title: str, short: str, name: str, monetization: str
+    ) -> dict:
         return {
             "id": node_id,
             "objectType": object_type,
@@ -70,7 +74,7 @@ def _popular_payload(show: bool) -> dict:
             },
             "offers": [
                 {
-                    "monetizationType": "FLATRATE",
+                    "monetizationType": monetization,
                     "presentationType": None,
                     "standardWebURL": "https://www.justwatch.com/it",
                     "package": {"clearName": name, "shortName": short},
@@ -79,11 +83,11 @@ def _popular_payload(show: bool) -> dict:
         }
 
     if show:
-        nodes = [node("ts1", "SHOW", "Serie Uno", "nfx", "Netflix")]
+        nodes = [node("ts1", "SHOW", "Serie Uno", "nfx", "Netflix", "FLATRATE")]
     else:
         nodes = [
-            node("tm1", "MOVIE", "Film Uno", "nfx", "Netflix"),
-            node("tm2", "MOVIE", "Film Due", "dnp", "Disney+"),
+            node("tm1", "MOVIE", "Film Uno", "nfx", "Netflix", "FLATRATE"),
+            node("tm2", "MOVIE", "Film Due", "dnp", "Disney+", "BUY"),
         ]
     return {
         "popularTitles": {
@@ -173,6 +177,11 @@ def test_catalog_keeps_tmdb_and_justwatch_separate(client, admin, app_settings) 
     )
     assert disney_tmdb["content_scope"] == "movie"
     assert disney_jw["content_scope"] == "movie"
+    # Monetization observed on the same probe offers: no extra calls.
+    assert netflix_jw["observed_offer_types"] == ["FLATRATE"]
+    assert disney_jw["observed_offer_types"] == ["BUY"]
+    # TMDb's catalog call carries no monetization: nothing to filter on.
+    assert netflix_tmdb["observed_offer_types"] == []
     assert disney_tmdb["tmdb_movie_id"] == "337"
     assert disney_jw["justwatch_short_name"] == "dnp"
     statuses = {item["source_key"]: item for item in body["sources"]}
@@ -283,3 +292,8 @@ def test_catalog_gates_justwatch_on_locale_coverage(client, admin) -> None:
         if item["source_key"] == "justwatch"
     }
     assert scopes == {"afx": "unknown", "atf": "unknown"}
+    assert all(
+        item["observed_offer_types"] == []
+        for item in covered["items"]
+        if item["source_key"] == "justwatch"
+    )

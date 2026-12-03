@@ -35,7 +35,7 @@ _MEDIA_PROBE_PAGE_SIZE = 100
 # cache dies with the client instance (one per request), so the service keeps
 # the probe result alive for the cache TTL. Concurrent catalog opens may probe
 # twice (benign: same answer, no lock held during network).
-_MEDIA_SCOPE_CACHE: dict[str, tuple[float, dict[str, ContentScope]]] = {}
+_MEDIA_SCOPE_CACHE: dict[str, tuple[float, dict[str, PackageObservation]]] = {}
 _MEDIA_SCOPE_LOCK = threading.Lock()
 
 
@@ -43,6 +43,22 @@ def clear_media_scope_cache() -> None:
     """Test hook: module state, cleared per test by the settings fixture."""
     with _MEDIA_SCOPE_LOCK:
         _MEDIA_SCOPE_CACHE.clear()
+
+
+@dataclass(frozen=True)
+class PackageObservation:
+    """What the probe actually saw of one package in the sampled titles.
+
+    ``offer_types`` are the monetization types observed on its offers (most
+    carried first). The declared ``Package.monetizationTypes`` is deliberately
+    not merged in: that field diverges from the catalog on 8 of 12 big Italian
+    packages (see ``app.domain.monetization``), so the picker filter follows
+    the measurement. A package with no observation stays ``unknown`` and the
+    picker keeps it visible under every choice.
+    """
+
+    scope: ContentScope
+    offer_types: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -78,6 +94,7 @@ class ProviderCandidate:
     country_code: str | None = None
     available_in_country: bool | None = None
     content_scope: ContentScope | None = None
+    observed_offer_types: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -96,6 +113,7 @@ class ProviderCandidate:
             "country_code": self.country_code,
             "available_in_country": self.available_in_country,
             "content_scope": self.content_scope,
+            "observed_offer_types": list(self.observed_offer_types),
         }
 
 
@@ -120,13 +138,19 @@ def _classify_scope(*, movie: bool, tv: bool) -> ContentScope:
     return ContentScope.UNKNOWN
 
 
-def _collect_package_short_names(page: Any, observed: set[str]) -> int:
-    """Add the packages offering the page's titles; return how many were new."""
+def _collect_offers(page: Any, observed: set[str], type_counts: dict[str, dict[str, int]]) -> int:
+    """Record the page's offers; return how many package short names were new."""
     before = len(observed)
     for title in page.titles:
         for offer in title.offers:
-            if offer.package_short_name:
-                observed.add(offer.package_short_name)
+            short = offer.package_short_name
+            if not short:
+                continue
+            observed.add(short)
+            offer_type = str(offer.monetization_type or "").upper()
+            if offer_type:
+                counts = type_counts.setdefault(short, {})
+                counts[offer_type] = counts.get(offer_type, 0) + 1
     return len(observed) - before
 
 
@@ -137,26 +161,28 @@ def _probe_media_scope(
     language: str,
     short_names: frozenset[str],
     max_rounds: int,
-) -> dict[str, ContentScope]:
-    """Observe which packages serve films and which serve series, per country.
+) -> dict[str, PackageObservation]:
+    """Observe which packages serve films/series and how they monetize them.
 
     JustWatch has no package-per-media endpoint (measured: ``packages`` is
     media-agnostic), so scope comes from sampling ``popularTitles`` per media:
     one unfiltered page, then filtered pages over the unobserved packages —
-    their smaller universe surfaces their own long tail at the top. Measured
-    live on IT (138 packages, 8 calls): movie 88, tv 62, both 52, movie-only
-    36, tv-only 10; the unobserved rest is ``unknown`` and the picker keeps it
-    visible under both choices instead of hiding a real provider.
+    their smaller universe surfaces their own long tail at the top. The same
+    pass counts the monetization types on the offers, so the payment filter
+    costs no extra calls. Measured live on IT (138 packages, 8 calls): movie
+    88, tv 62, both 52, movie-only 36, tv-only 10; the unobserved rest is
+    ``unknown`` and the picker keeps it visible under both choices.
     """
     if not short_names:
         return {}
     observed: dict[MediaType, set[str]] = {MediaType.MOVIE: set(), MediaType.SHOW: set()}
+    type_counts: dict[str, dict[str, int]] = {}
     for media in (MediaType.MOVIE, MediaType.SHOW):
         try:
             page = client.popular_titles(
                 country, language, limit=_MEDIA_PROBE_PAGE_SIZE, object_type=media
             )
-            _collect_package_short_names(page, observed[media])
+            _collect_offers(page, observed[media], type_counts)
             for _ in range(max(0, max_rounds)):
                 remaining = short_names - observed[media]
                 if not remaining:
@@ -168,7 +194,7 @@ def _probe_media_scope(
                     object_type=media,
                     packages=sorted(remaining),
                 )
-                if _collect_package_short_names(page, observed[media]) == 0:
+                if _collect_offers(page, observed[media], type_counts) == 0:
                     break
         except JustWatchError as exc:
             # The catalog stays usable: whatever stayed unobserved is unknown.
@@ -177,12 +203,19 @@ def _probe_media_scope(
                 error=type(exc).__name__,
             )
             break
-    return {
-        name: _classify_scope(
-            movie=name in observed[MediaType.MOVIE], tv=name in observed[MediaType.SHOW]
+    observations: dict[str, PackageObservation] = {}
+    for name in short_names:
+        counts = type_counts.get(name, {})
+        observations[name] = PackageObservation(
+            scope=_classify_scope(
+                movie=name in observed[MediaType.MOVIE],
+                tv=name in observed[MediaType.SHOW],
+            ),
+            offer_types=tuple(
+                value for value, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+            ),
         )
-        for name in short_names
-    }
+    return observations
 
 
 def _media_scope_cached(
@@ -191,7 +224,7 @@ def _media_scope_cached(
     country: str,
     settings: Settings,
     short_names: frozenset[str],
-) -> dict[str, ContentScope]:
+) -> dict[str, PackageObservation]:
     key = country.upper()
     with _MEDIA_SCOPE_LOCK:
         hit = _MEDIA_SCOPE_CACHE.get(key)
@@ -291,8 +324,9 @@ def _justwatch_candidates(
             )
         packages = client.list_packages(country)
         short_names = frozenset(package.short_name for package in packages)
-        # Scope per package from the observed media probe (cached per country).
-        scopes = _media_scope_cached(
+        # Per-package observation from the probe (cached per country): media
+        # scope plus the monetization types seen on its offers.
+        observations = _media_scope_cached(
             client, country=country, settings=settings, short_names=short_names
         )
     except JustWatchError as exc:
@@ -300,21 +334,24 @@ def _justwatch_candidates(
         return [], SourceDiscovery("justwatch", "ERROR", "JustWatch non ha risposto correttamente.")
     finally:
         client.close()
-    rows = [
-        (
-            package.name,
-            {
-                "source": "justwatch",
-                "justwatch_short_name": package.short_name,
-                "justwatch_technical_name": package.technical_name,
-                "justwatch_monetization_types": tuple(package.monetization_types),
-                "country_code": country,
-                "available": True,
-                "content_scope": scopes.get(package.short_name, ContentScope.UNKNOWN),
-            },
+    rows = []
+    for package in packages:
+        observation = observations.get(package.short_name)
+        rows.append(
+            (
+                package.name,
+                {
+                    "source": "justwatch",
+                    "justwatch_short_name": package.short_name,
+                    "justwatch_technical_name": package.technical_name,
+                    "justwatch_monetization_types": tuple(package.monetization_types),
+                    "country_code": country,
+                    "available": True,
+                    "content_scope": observation.scope if observation else ContentScope.UNKNOWN,
+                    "observed_offer_types": observation.offer_types if observation else (),
+                },
+            )
         )
-        for package in packages
-    ]
     return rows, SourceDiscovery("justwatch", "OK", "Package JustWatch per il paese.", len(rows))
 
 
@@ -367,6 +404,7 @@ def _candidate_from_row(
         country_code=country if row.get("available") is True else None,
         available_in_country=row.get("available"),
         content_scope=row.get("content_scope"),
+        observed_offer_types=tuple(row.get("observed_offer_types") or ()),
     )
 
 

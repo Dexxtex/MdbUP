@@ -34,6 +34,7 @@ import { formatNumber } from "../lib/format";
 import { hasJustWatchMapping } from "../lib/justwatch";
 import {
   catalogMediaOptions,
+  catalogPaymentOptions,
   catalogSourceOptions,
   filterCatalogCandidates,
   type CatalogMediaKind,
@@ -59,6 +60,16 @@ const KNOWN_PROVIDERS = [
 
 /** Etichette dei contenuti del selettore, per chiave del filtro catalogo. */
 const MEDIA_LABELS = { movie: "Film", tv: "Serie TV" } as const;
+
+/** Etichette dei tipi di offerta JustWatch; un codice sconosciuto resta grezzo. */
+const PAYMENT_LABELS: Record<string, string> = {
+  FLATRATE: "Abbonamento",
+  FREE: "Gratis",
+  ADS: "Con pubblicità",
+  RENT: "Noleggio",
+  BUY: "Acquisto",
+  CINEMA: "Cinema",
+};
 
 /** Nessun candidato: riferimento stabile per i memo del catalogo. */
 const EMPTY_CANDIDATES: readonly ProviderCandidate[] = [];
@@ -442,6 +453,7 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
   // default (prima fonte arrivata, primo contenuto disponibile) è derivato.
   const [sourceKey, setSourceKey] = useState<string | null>(null);
   const [mediaKind, setMediaKind] = useState<CatalogMediaKind | null>(null);
+  const [paymentCode, setPaymentCode] = useState<string | null>(null);
 
   const allCandidates = catalog.data?.items ?? EMPTY_CANDIDATES;
   const sourceOptions = useMemo(
@@ -457,14 +469,21 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
   const mediaOptions = useMemo(() => catalogMediaOptions(sourceCandidates), [sourceCandidates]);
   const activeMedia =
     mediaOptions.find((option) => option.kind === mediaKind) ?? mediaOptions[0] ?? null;
+  const paymentOptions = useMemo(
+    () => catalogPaymentOptions(sourceCandidates),
+    [sourceCandidates],
+  );
+  const activePayment =
+    paymentOptions.find((option) => option.code === paymentCode) ?? null;
   const selectable = useMemo(
     () =>
       filterCatalogCandidates(
         allCandidates,
         activeSource?.source ?? "",
         activeMedia?.kind ?? null,
+        activePayment?.code ?? null,
       ),
-    [allCandidates, activeSource, activeMedia],
+    [allCandidates, activeSource, activeMedia, activePayment],
   );
 
   const matching = useMemo(() => {
@@ -595,6 +614,30 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
               )
                 ? "I provider con entrambi gli identificativi compaiono in entrambe le scelte."
                 : "Il filtro arriva dai titoli popolari del paese: i package non ancora misurati compaiono in entrambe le scelte."}
+            </p>
+          </div>
+        ) : null}
+
+        {paymentOptions.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-ink">Tipo di abbonamento</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo di abbonamento">
+              {paymentOptions.map((option) => (
+                <ToggleChip
+                  key={option.code}
+                  pressed={activePayment?.code === option.code}
+                  onClick={() =>
+                    setPaymentCode(activePayment?.code === option.code ? null : option.code)
+                  }
+                  title={`${formatNumber(option.count)} voci a catalogo`}
+                >
+                  {PAYMENT_LABELS[option.code] ?? option.code}
+                </ToggleChip>
+              ))}
+            </div>
+            <p className="text-xs text-ink-muted">
+              Dalle offerte osservate nei titoli popolari del paese: chi non è stato
+              misurato resta visibile; tocca di nuovo il tipo per togliere il filtro.
             </p>
           </div>
         ) : null}

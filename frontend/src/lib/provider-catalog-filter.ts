@@ -62,14 +62,49 @@ export function catalogMediaOptions(
   return options;
 }
 
-/** Candidi della fonte scelta, ulteriormente ristretti al contenuto scelto. */
+/** Candidi della fonte scelta, ristretti al contenuto e al tipo di abbonamento. */
 export function filterCatalogCandidates(
   items: readonly ProviderCandidate[],
   source: string,
   media: CatalogMediaKind | null,
+  payment: string | null = null,
 ): ProviderCandidate[] {
   return items.filter(
     (item) =>
-      item.source_key === source && (media === null || candidateCoversMedia(item, media)),
+      item.source_key === source &&
+      (media === null || candidateCoversMedia(item, media)) &&
+      (payment === null || candidateCoversPayment(item, payment)),
   );
+}
+
+export interface CatalogPaymentOption {
+  code: string;
+  count: number;
+}
+
+/**
+ * Il candidato ha offerte osservate di quel tipo di pagamento. Un candidato
+ * senza offerte osservate (TMDb non le dichiara, JustWatch non l'ha misurato)
+ * resta visibile con ogni filtro: non è smentito, quindi non si nasconde.
+ */
+export function candidateCoversPayment(
+  candidate: ProviderCandidate,
+  code: string,
+): boolean {
+  const types = candidate.observed_offer_types ?? [];
+  if (types.length === 0) return true;
+  return types.includes(code);
+}
+
+/** Tipi di pagamento osservati tra i candidi, nell'ordine di prima comparsa. */
+export function catalogPaymentOptions(
+  items: readonly ProviderCandidate[],
+): CatalogPaymentOption[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    for (const code of item.observed_offer_types ?? []) {
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()].map(([code, count]) => ({ code, count }));
 }

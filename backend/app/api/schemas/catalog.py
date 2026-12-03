@@ -164,6 +164,9 @@ class ProviderCandidateOut(BaseModel):
     available_in_country: bool | None = None
     # Which media the candidate covers: "movie" | "tv" | "both" | "unknown".
     content_scope: str | None = None
+    # Monetization types seen on the candidate's sampled offers (JustWatch
+    # probe), most carried first. Empty = never measured.
+    observed_offer_types: list[str] = []
 
 
 class ProviderCatalogSourceOut(BaseModel):

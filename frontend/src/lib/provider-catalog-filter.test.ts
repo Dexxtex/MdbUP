@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { ProviderCandidate } from "../api/types";
 import {
   candidateCoversMedia,
+  candidateCoversPayment,
   catalogMediaOptions,
+  catalogPaymentOptions,
   catalogSourceOptions,
   filterCatalogCandidates,
 } from "./provider-catalog-filter";
@@ -25,6 +27,7 @@ function candidate(overrides: Partial<ProviderCandidate>): ProviderCandidate {
     country_code: null,
     available_in_country: null,
     content_scope: null,
+    observed_offer_types: [],
     ...overrides,
   };
 }
@@ -98,6 +101,34 @@ describe("catalogMediaOptions", () => {
   });
 });
 
+describe("candidateCoversPayment e catalogPaymentOptions", () => {
+  it("copre il tipo osservato; senza osservazioni resta visibile ovunque", () => {
+    const flatrate = candidate({ key: "a", observed_offer_types: ["FLATRATE"] });
+    expect(candidateCoversPayment(flatrate, "FLATRATE")).toBe(true);
+    expect(candidateCoversPayment(flatrate, "BUY")).toBe(false);
+    const unmeasured = candidate({ key: "b", observed_offer_types: [] });
+    expect(candidateCoversPayment(unmeasured, "BUY")).toBe(true);
+  });
+
+  it("offre i tipi osservati con i conteggi, in ordine di comparsa", () => {
+    const items = [
+      candidate({ key: "a", observed_offer_types: ["FLATRATE"] }),
+      candidate({ key: "b", observed_offer_types: ["FLATRATE", "ADS"] }),
+      candidate({ key: "c", observed_offer_types: ["BUY", "RENT"] }),
+    ];
+    expect(catalogPaymentOptions(items)).toEqual([
+      { code: "FLATRATE", count: 2 },
+      { code: "ADS", count: 1 },
+      { code: "BUY", count: 1 },
+      { code: "RENT", count: 1 },
+    ]);
+  });
+
+  it("senza osservazioni non offre alcun tipo", () => {
+    expect(catalogPaymentOptions([candidate({ key: "a" })])).toEqual([]);
+  });
+});
+
 describe("filterCatalogCandidates", () => {
   const items = [
     candidate({ key: "both", source_key: "tmdb", content_scope: "both" }),
@@ -134,6 +165,25 @@ describe("filterCatalogCandidates", () => {
       "unmeasured",
       "package",
     ]);
+  });
+
+  it("il tipo di pagamento restringe chi ha osservazioni, non i non misurati", () => {
+    const withPayment = [
+      candidate({ key: "flat", source_key: "justwatch", observed_offer_types: ["FLATRATE"] }),
+      candidate({ key: "buy", source_key: "justwatch", observed_offer_types: ["BUY"] }),
+      candidate({ key: "unknown", source_key: "justwatch", observed_offer_types: [] }),
+    ];
+    expect(
+      filterCatalogCandidates(withPayment, "justwatch", null, "FLATRATE").map(
+        (item) => item.key,
+      ),
+    ).toEqual(["flat", "unknown"]);
+    expect(
+      filterCatalogCandidates(withPayment, "justwatch", null, "BUY").map((item) => item.key),
+    ).toEqual(["buy", "unknown"]);
+    expect(filterCatalogCandidates(withPayment, "justwatch", null).map((item) => item.key)).toEqual(
+      ["flat", "buy", "unknown"],
+    );
   });
 
   it("una fonte sconosciuta non ha candidi", () => {

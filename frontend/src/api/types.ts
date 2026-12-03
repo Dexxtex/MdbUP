@@ -611,6 +611,8 @@ export interface ProviderCandidate {
   available_in_country: boolean | null;
   /** Which media the candidate covers, measured per source; null = unknown. */
   content_scope: "movie" | "tv" | "both" | "unknown" | null;
+  /** Monetization types seen on its sampled offers, most carried first. */
+  observed_offer_types: string[];
 }
 
 export interface ProviderCatalogSource {
