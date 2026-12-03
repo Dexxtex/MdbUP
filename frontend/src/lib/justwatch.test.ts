@@ -29,6 +29,8 @@ function provider(overrides: Partial<Provider> = {}): Provider {
     mapping_verified_tv: true,
     justwatch_provider_id: "8",
     justwatch_verified: true,
+    justwatch_movie_covered: true,
+    justwatch_tv_covered: true,
     justwatch_monetization_types: ["FLATRATE"],
     collections_count: 1,
     movie_collections: 1,

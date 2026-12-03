@@ -39,6 +39,8 @@ class ProviderSummary:
     justwatch_verified: bool
     justwatch_movie_verified: bool
     justwatch_tv_verified: bool
+    justwatch_movie_covered: bool
+    justwatch_tv_covered: bool
     justwatch_monetization_types: list[str]
     tvdb_company_id: str | None
     collections_count: int
@@ -121,6 +123,8 @@ def list_providers(db: Session, *, country_code: str = "IT") -> list[ProviderSum
                 ),
                 justwatch_movie_verified=bool(justwatch_metadata.get("movie_verified")),
                 justwatch_tv_verified=bool(justwatch_metadata.get("tv_verified")),
+                justwatch_movie_covered=bool(justwatch_metadata.get("movie_covered", True)),
+                justwatch_tv_covered=bool(justwatch_metadata.get("tv_covered", True)),
                 justwatch_monetization_types=[
                     str(value) for value in justwatch_metadata.get("monetization_types") or []
                 ],
@@ -245,6 +249,8 @@ def create_provider(
                 ],
                 "movie_external_id": payload.justwatch_short_name,
                 "tv_external_id": payload.justwatch_short_name,
+                "movie_covered": payload.justwatch_covers_movie,
+                "tv_covered": payload.justwatch_covers_tv,
                 "movie_verified": False,
                 "tv_verified": False,
                 "verification_source": "manual",

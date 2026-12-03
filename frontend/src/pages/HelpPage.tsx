@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { JustWatchConnectorCard } from "../components/justwatch/connector-card";
 import { Card, PageHeader } from "../components/ui/primitives";
-import { StatusPill } from "../components/ui/status-pill";
 import { useSources } from "../hooks/queries";
 
 function Step({
@@ -115,16 +114,11 @@ export default function HelpPage() {
               <span className="font-mono text-xs"> justwatch_technical_name</span>.
               Senza mapping la collezione viene rifiutata con <code>PROVIDER_NOT_VERIFIED</code>.
             </p>
-            <div className="flex flex-wrap gap-2">
-              <StatusPill label="Mapping verificato" tone="success" />
-              <StatusPill label="Da verificare" tone="warning" />
-              <StatusPill label="Nessun mapping" tone="neutral" />
-            </div>
             <p>
-              “Da verificare” non significa che il provider non esista: significa che l’ID viene
-              dal catalogo (o dal Company ID TVDB) e non è stato confermato live. Le collezioni si
-              possono creare comunque, ma il flag <code>provider_mapping_verified</code> resta
-              <code>false</code>.
+              Card e “Stato per provider” mostrano solo i mapping che il provider ha davvero:
+              un provider creato da JustWatch per le serie TV presenta “JustWatch · Serie TV”
+              e lascia TMDb su “Non mappato”. Il contenuto (Film o Serie TV) è quello scelto
+              alla creazione e il riconoscimento è automatico.
             </p>
             <p>
               Il <strong>paese</strong> non è un filtro cosmetico: provider, mapping e collezioni

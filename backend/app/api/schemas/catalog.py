@@ -133,6 +133,8 @@ class ProviderOut(BaseModel):
     justwatch_verified: bool = False
     justwatch_movie_verified: bool = False
     justwatch_tv_verified: bool = False
+    justwatch_movie_covered: bool = True
+    justwatch_tv_covered: bool = True
     justwatch_monetization_types: list[str] = []
     tvdb_company_id: str | None = None
     collections_count: int

@@ -574,6 +574,9 @@ export interface ProviderCreatePayload {
   tmdb_tv_id?: string;
   justwatch_short_name?: string;
   justwatch_technical_name?: string;
+  /** Contenuto scelto alla creazione: il package JustWatch copre entrambi i media. */
+  justwatch_covers_movie?: boolean;
+  justwatch_covers_tv?: boolean;
   justwatch_monetization_types: string[];
   tvdb_company_id?: string;
 }

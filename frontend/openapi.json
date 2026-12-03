@@ -995,7 +995,7 @@
         "tags": [
           "sources"
         ],
-        "summary": "Company TVDB (metadati, nessuna disponibilità per paese)",
+        "summary": "Company TVDB (metadati, nessuna disponibilit\u00e0 per paese)",
         "operationId": "list_tvdb_companies_api_sources_tvdb_companies_get",
         "parameters": [
           {
@@ -6118,6 +6118,25 @@
               }
             ],
             "title": "Available In Country"
+          },
+          "content_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Scope"
+          },
+          "observed_offer_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Observed Offer Types",
+            "default": []
           }
         },
         "type": "object",
@@ -6294,6 +6313,16 @@
             ],
             "title": "Justwatch Technical Name"
           },
+          "justwatch_covers_movie": {
+            "type": "boolean",
+            "title": "Justwatch Covers Movie",
+            "default": true
+          },
+          "justwatch_covers_tv": {
+            "type": "boolean",
+            "title": "Justwatch Covers Tv",
+            "default": true
+          },
           "tvdb_company_id": {
             "anyOf": [
               {
@@ -6461,6 +6490,16 @@
             "type": "boolean",
             "title": "Justwatch Tv Verified",
             "default": false
+          },
+          "justwatch_movie_covered": {
+            "type": "boolean",
+            "title": "Justwatch Movie Covered",
+            "default": true
+          },
+          "justwatch_tv_covered": {
+            "type": "boolean",
+            "title": "Justwatch Tv Covered",
+            "default": true
           },
           "justwatch_monetization_types": {
             "items": {

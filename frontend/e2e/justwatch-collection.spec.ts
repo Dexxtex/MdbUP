@@ -328,7 +328,9 @@ test("la matrice provider confronta JustWatch e TMDb e offre le azioni rapide", 
 
   const paramountRow = page.getByTestId("matrix-row-paramount-plus");
   await expect(paramountRow).toContainText("Non mappato");
-  await expect(paramountRow).toContainText("Mapping verificato");
+  await expect(paramountRow).toContainText("Mai acquisito");
+  const paramountCard = page.getByTestId("provider-card-paramount-plus");
+  await expect(paramountCard).toContainText("TMDb · Film");
 
   await page.getByTestId("matrix-filter-stale").click();
   await expect(page.getByTestId("provider-matrix")).toBeVisible();

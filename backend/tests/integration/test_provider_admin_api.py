@@ -48,6 +48,8 @@ def test_create_provider_with_manual_mappings(client, admin) -> None:
     assert body["justwatch_verified"] is False
     assert body["justwatch_movie_verified"] is False
     assert body["justwatch_tv_verified"] is False
+    assert body["justwatch_movie_covered"] is True
+    assert body["justwatch_tv_covered"] is True
     assert body["justwatch_monetization_types"] == ["FLATRATE"]
     assert body["tvdb_company_id"] == "98765"
 
@@ -82,6 +84,30 @@ def test_create_provider_with_manual_mappings(client, admin) -> None:
     assert justwatch_created.status_code == 201, justwatch_created.text
     assert justwatch_created.json()["filters"]["packages"] == ["mio"]
     assert justwatch_created.json()["quality_flags"]["provider_mapping_verified"] is False
+
+
+def test_create_provider_records_the_chosen_justwatch_media(client, admin) -> None:
+    assert seed_sources() == 0
+    response = client.post(
+        "/api/providers",
+        json={
+            "slug": "serie-only",
+            "name": "Serie Only",
+            "justwatch_short_name": "sro",
+            "justwatch_technical_name": "serieonly",
+            "justwatch_monetization_types": ["FLATRATE"],
+            "justwatch_covers_movie": False,
+            "justwatch_covers_tv": True,
+        },
+        headers=admin,
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["justwatch_provider_id"] == "sro"
+    assert body["justwatch_movie_covered"] is False
+    assert body["justwatch_tv_covered"] is True
+    assert body["tmdb_provider_id_movie"] is None
+    assert body["tmdb_provider_id_tv"] is None
 
 
 def test_provider_detail_returns_country_aware_summary(client, admin) -> None:

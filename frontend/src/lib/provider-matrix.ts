@@ -53,9 +53,12 @@ interface MediaSnapshotState {
 }
 
 /** Quali mapping (fonte × media) il provider possiede davvero: una cella
- * senza mapping non è "da verificare", è assente. */
+ * senza mapping non è "da verificare", è assente. La copertura media di
+ * JustWatch è quella scelta alla creazione del provider. */
 export interface ProviderMappingCoverage {
   justwatch: boolean;
+  justwatchMovie: boolean;
+  justwatchShow: boolean;
   tmdbMovie: boolean;
   tmdbShow: boolean;
 }
@@ -186,8 +189,28 @@ export function buildProviderMatrix(
     const activeBindings = bindings.filter(
       (binding) => binding.enabled && collectionIds.has(binding.collection_id),
     ).length;
+    const justwatchMovieVerified = justWatchVerifiedForMedia(provider, "MOVIE");
+    const justwatchTvVerified = justWatchVerifiedForMedia(provider, "SHOW");
+    const justwatchMovie = justwatchMediaState(
+      justwatchCollections,
+      "MOVIE",
+      justwatchMovieVerified,
+      now,
+    );
+    const justwatchShow = justwatchMediaState(
+      justwatchCollections,
+      "SHOW",
+      justwatchTvVerified,
+      now,
+    );
     const coverage: ProviderMappingCoverage = {
       justwatch: hasJustWatchMapping(provider) || justwatchCollections.length > 0,
+      justwatchMovie:
+        (hasJustWatchMapping(provider) && provider.justwatch_movie_covered) ||
+        justwatchMovie.collections > 0,
+      justwatchShow:
+        (hasJustWatchMapping(provider) && provider.justwatch_tv_covered) ||
+        justwatchShow.collections > 0,
       tmdbMovie: provider.tmdb_provider_id_movie != null || movie.collections > 0,
       tmdbShow: provider.tmdb_provider_id_tv != null || show.collections > 0,
     };
@@ -197,26 +220,14 @@ export function buildProviderMatrix(
       (coverage.tmdbMovie && (movie.collections === 0 || movie.lastSnapshotAt == null)) ||
       (coverage.tmdbShow && (show.collections === 0 || show.lastSnapshotAt == null));
 
-    const justwatchMovieVerified = justWatchVerifiedForMedia(provider, "MOVIE");
-    const justwatchTvVerified = justWatchVerifiedForMedia(provider, "SHOW");
     return {
       provider,
       coverage,
       justwatch: {
         movieVerified: justwatchMovieVerified,
         tvVerified: justwatchTvVerified,
-        movie: justwatchMediaState(
-          justwatchCollections,
-          "MOVIE",
-          justwatchMovieVerified,
-          now,
-        ),
-        show: justwatchMediaState(
-          justwatchCollections,
-          "SHOW",
-          justwatchTvVerified,
-          now,
-        ),
+        movie: justwatchMovie,
+        show: justwatchShow,
         collections: justwatchCollections.length,
         lastSnapshotAt: justwatchLastSnapshot,
         stale: justwatchStale,

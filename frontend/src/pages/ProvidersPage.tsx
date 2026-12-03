@@ -152,19 +152,24 @@ function MappingCell({
   );
 }
 
+function justwatchCoverageLabel(provider: Provider): string {
+  if (provider.justwatch_movie_covered && provider.justwatch_tv_covered) return "Film e serie";
+  if (provider.justwatch_movie_covered) return "Film";
+  if (provider.justwatch_tv_covered) return "Serie TV";
+  return "—";
+}
+
 function JustWatchMappingCell({ provider }: { provider: Provider }) {
-  const mapped = hasJustWatchMapping(provider);
-  const verified = provider.justwatch_verified === true && mapped;
-  const label = verified
-    ? "JustWatch verificato"
-    : mapped
-      ? "JustWatch da verificare"
-      : "JustWatch non mappato";
+  if (!hasJustWatchMapping(provider)) {
+    return <span className="text-xs text-ink-faint">Non mappato</span>;
+  }
   return (
     <div className="flex flex-col gap-1 text-xs">
-      <StatusPill label={label} tone={verified ? "success" : "neutral"} />
       <span className="text-ink-muted">
-        ID: <span className="font-mono text-ink">{provider.justwatch_provider_id ?? "—"}</span>
+        ID: <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
+      </span>
+      <span className="text-ink-muted">
+        Contenuto: <span className="text-ink">{justwatchCoverageLabel(provider)}</span>
       </span>
       <span className="text-ink-muted">
         Offerte:{" "}
@@ -219,29 +224,37 @@ function ProviderCard({
       </div>
 
       <div className="space-y-2">
-        {provider.tmdb_provider_id_movie != null || provider.tmdb_provider_id_tv != null ? (
+        {hasJustWatchMapping(provider) ||
+        provider.tmdb_provider_id_movie != null ||
+        provider.tmdb_provider_id_tv != null ? (
           <div>
-            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping TMDb</p>
-            <div className="flex flex-wrap gap-1.5">
+            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping</p>
+            <div className="space-y-1 text-xs">
+              {hasJustWatchMapping(provider) && provider.justwatch_movie_covered ? (
+                <p className="text-ink-muted">
+                  JustWatch · Film —{" "}
+                  <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
+                </p>
+              ) : null}
+              {hasJustWatchMapping(provider) && provider.justwatch_tv_covered ? (
+                <p className="text-ink-muted">
+                  JustWatch · Serie TV —{" "}
+                  <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
+                </p>
+              ) : null}
               {provider.tmdb_provider_id_movie != null ? (
-                <StatusPill
-                  label={`Film TMDb ${provider.mapping_verified_movie ? "verificato" : "da verificare"}`}
-                  tone={provider.mapping_verified_movie ? "success" : "warning"}
-                />
+                <p className="text-ink-muted">
+                  TMDb · Film —{" "}
+                  <span className="font-mono text-ink">{provider.tmdb_provider_id_movie}</span>
+                </p>
               ) : null}
               {provider.tmdb_provider_id_tv != null ? (
-                <StatusPill
-                  label={`Serie TMDb ${provider.mapping_verified_tv ? "verificato" : "da verificare"}`}
-                  tone={provider.mapping_verified_tv ? "success" : "warning"}
-                />
+                <p className="text-ink-muted">
+                  TMDb · Serie TV —{" "}
+                  <span className="font-mono text-ink">{provider.tmdb_provider_id_tv}</span>
+                </p>
               ) : null}
             </div>
-          </div>
-        ) : null}
-        {hasJustWatchMapping(provider) ? (
-          <div>
-            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping JustWatch</p>
-            <JustWatchMappingCell provider={provider} />
           </div>
         ) : null}
         {provider.tvdb_company_id ? (
@@ -273,13 +286,7 @@ function ProviderCard({
       <div className="mt-auto space-y-1 border-t border-line pt-3">
         <p className="text-xs text-ink-faint">Ultimo snapshot valido</p>
         {freshness?.lastValidAt ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Timestamp value={freshness.lastValidAt} className="text-xs" />
-            <StatusPill
-              label={freshness.stale ? "Da aggiornare" : "Aggiornato"}
-              tone={freshness.stale ? "warning" : "success"}
-            />
-          </div>
+          <Timestamp value={freshness.lastValidAt} className="text-xs" />
         ) : (
           <p className="text-xs text-ink-muted">Mai acquisito</p>
         )}
@@ -393,15 +400,7 @@ function providerColumns(
       render: (provider) => {
         const info = freshness.get(provider.id);
         if (!info?.lastValidAt) return <span className="text-xs text-ink-muted">Mai</span>;
-        return (
-          <div className="flex flex-col gap-1">
-            <Timestamp value={info.lastValidAt} className="text-xs" />
-            <StatusPill
-              label={info.stale ? "Da aggiornare" : "Aggiornato"}
-              tone={info.stale ? "warning" : "success"}
-            />
-          </div>
-        );
+        return <Timestamp value={info.lastValidAt} className="text-xs" />;
       },
     },
     {
@@ -545,6 +544,14 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
       tmdb_tv_id: payload.tmdb_tv_id?.trim() || undefined,
       justwatch_short_name: payload.justwatch_short_name?.trim() || undefined,
       justwatch_technical_name: payload.justwatch_technical_name?.trim() || undefined,
+      // Il contenuto scelto (Film o Serie TV) registra cosa il provider mappa:
+      // il package JustWatch di per sé non distingue i media.
+      ...(payload.justwatch_short_name?.trim()
+        ? {
+            justwatch_covers_movie: activeMedia ? activeMedia.kind === "movie" : true,
+            justwatch_covers_tv: activeMedia ? activeMedia.kind === "tv" : true,
+          }
+        : {}),
       justwatch_monetization_types: offers,
       tvdb_company_id: payload.tvdb_company_id?.trim() || undefined,
     });

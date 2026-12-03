@@ -1923,6 +1923,13 @@ export interface components {
             country_code?: string | null;
             /** Available In Country */
             available_in_country?: boolean | null;
+            /** Content Scope */
+            content_scope?: string | null;
+            /**
+             * Observed Offer Types
+             * @default []
+             */
+            observed_offer_types: string[];
         };
         /** ProviderCatalogOut */
         ProviderCatalogOut: {
@@ -1974,6 +1981,16 @@ export interface components {
             justwatch_short_name?: string | null;
             /** Justwatch Technical Name */
             justwatch_technical_name?: string | null;
+            /**
+             * Justwatch Covers Movie
+             * @default true
+             */
+            justwatch_covers_movie: boolean;
+            /**
+             * Justwatch Covers Tv
+             * @default true
+             */
+            justwatch_covers_tv: boolean;
             /** Tvdb Company Id */
             tvdb_company_id?: string | null;
             /** Justwatch Monetization Types */
@@ -2040,6 +2057,16 @@ export interface components {
              * @default false
              */
             justwatch_tv_verified: boolean;
+            /**
+             * Justwatch Movie Covered
+             * @default true
+             */
+            justwatch_movie_covered: boolean;
+            /**
+             * Justwatch Tv Covered
+             * @default true
+             */
+            justwatch_tv_covered: boolean;
             /**
              * Justwatch Monetization Types
              * @default []

@@ -29,6 +29,8 @@ function provider(overrides: Partial<Provider> = {}): Provider {
     justwatch_verified: true,
     justwatch_movie_verified: true,
     justwatch_tv_verified: true,
+    justwatch_movie_covered: true,
+    justwatch_tv_covered: true,
     justwatch_monetization_types: ["FLATRATE"],
     collections_count: 0,
     movie_collections: 0,
@@ -294,12 +296,14 @@ describe("stato JustWatch per tipo media", () => {
 });
 
 describe("copertura mapping per fonte × media", () => {
-  it("un provider solo JustWatch non è in attenzione per TMDb che non ha", () => {
+  it("un provider JustWatch solo serie non mostra il lato film né TMDb", () => {
     const jwOnly = provider({
       tmdb_provider_id: null,
       tmdb_provider_id_movie: null,
       tmdb_provider_id_tv: null,
       justwatch_provider_id: "ts424640",
+      justwatch_movie_covered: false,
+      justwatch_tv_covered: true,
     });
     const jwCollection = collection({
       id: "jw-show",
@@ -310,7 +314,13 @@ describe("copertura mapping per fonte × media", () => {
 
     const [row] = buildProviderMatrix([jwOnly], [jwCollection], [], NOW);
 
-    expect(row.coverage).toEqual({ justwatch: true, tmdbMovie: false, tmdbShow: false });
+    expect(row.coverage).toEqual({
+      justwatch: true,
+      justwatchMovie: false,
+      justwatchShow: true,
+      tmdbMovie: false,
+      tmdbShow: false,
+    });
     expect(row.missingSnapshot).toBe(false);
     expect(row.needsAttention).toBe(false);
   });
@@ -329,7 +339,13 @@ describe("copertura mapping per fonte × media", () => {
 
     const [row] = buildProviderMatrix([movieOnly], [tmdbMovie], [], NOW);
 
-    expect(row.coverage).toEqual({ justwatch: false, tmdbMovie: true, tmdbShow: false });
+    expect(row.coverage).toEqual({
+      justwatch: false,
+      justwatchMovie: false,
+      justwatchShow: false,
+      tmdbMovie: true,
+      tmdbShow: false,
+    });
     expect(row.missingSnapshot).toBe(false);
     expect(row.needsAttention).toBe(false);
   });
@@ -339,7 +355,13 @@ describe("copertura mapping per fonte × media", () => {
 
     const [row] = buildProviderMatrix([paramount], [], [], NOW);
 
-    expect(row.coverage).toEqual({ justwatch: false, tmdbMovie: true, tmdbShow: true });
+    expect(row.coverage).toEqual({
+      justwatch: false,
+      justwatchMovie: false,
+      justwatchShow: false,
+      tmdbMovie: true,
+      tmdbShow: true,
+    });
     expect(row.missingSnapshot).toBe(true);
     expect(row.needsAttention).toBe(true);
   });

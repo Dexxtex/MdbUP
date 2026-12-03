@@ -15,7 +15,6 @@ import { countryName } from "../../lib/countries";
 import { formatNumber } from "../../lib/format";
 import { EmptyState } from "../ui/feedback";
 import { Button, Card, ToggleChip } from "../ui/primitives";
-import { StatusPill } from "../ui/status-pill";
 import { Timestamp } from "../ui/time";
 import { IconActivity, IconLayers, IconRefresh } from "../ui/icons";
 
@@ -63,15 +62,6 @@ function Freshness({ value }: { value: string | null }) {
   return <Timestamp value={value} className="text-xs" />;
 }
 
-function MapPill({ verified, label }: { verified: boolean; label: string }) {
-  return (
-    <StatusPill
-      label={label}
-      tone={verified ? "success" : "warning"}
-    />
-  );
-}
-
 function JustWatchCell({
   row,
   mediaType,
@@ -79,24 +69,16 @@ function JustWatchCell({
   row: ProviderMatrixRow;
   mediaType: MediaType;
 }) {
-  const state = mediaType === "MOVIE" ? row.justwatch.movie : row.justwatch.show;
-  if (!row.coverage.justwatch) {
+  const covered =
+    mediaType === "MOVIE" ? row.coverage.justwatchMovie : row.coverage.justwatchShow;
+  if (!covered) {
     return <span className="text-xs text-ink-faint">Non mappato</span>;
   }
+  const state = mediaType === "MOVIE" ? row.justwatch.movie : row.justwatch.show;
   return (
     <div className="flex flex-col gap-1.5">
-      <MapPill
-        verified={state.mapped}
-        label={state.mapped ? "Mapping verificato" : "Mapping da verificare"}
-      />
       <p className="text-xs text-ink-muted">{formatNumber(state.collections)} collezioni</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Freshness value={state.lastSnapshotAt} />
-        <StatusPill
-          label={state.stale ? "Da aggiornare" : "Aggiornato"}
-          tone={state.stale ? "warning" : "success"}
-        />
-      </div>
+      <Freshness value={state.lastSnapshotAt} />
     </div>
   );
 }
@@ -115,20 +97,10 @@ function TmdbCell({
   const state = mediaType === "MOVIE" ? row.tmdb.movie : row.tmdb.show;
   return (
     <div className="flex flex-col gap-1.5">
-      <MapPill
-        verified={state.mapped}
-        label={state.mapped ? "Mapping verificato" : "Mapping da verificare"}
-      />
       <p className="text-xs text-ink-muted">
         {formatNumber(state.collections)} collezioni
       </p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Freshness value={state.lastSnapshotAt} />
-        <StatusPill
-          label={state.stale ? "Da aggiornare" : "Aggiornato"}
-          tone={state.stale ? "warning" : "success"}
-        />
-      </div>
+      <Freshness value={state.lastSnapshotAt} />
     </div>
   );
 }
