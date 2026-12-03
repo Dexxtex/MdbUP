@@ -326,6 +326,10 @@ test("la matrice provider confronta JustWatch e TMDb e offre le azioni rapide", 
   await expect(appleRow.getByTestId("matrix-justwatch-apple-tv-plus")).toBeVisible();
   await expect(appleRow.getByTestId("matrix-combined-apple-tv-plus")).toBeVisible();
 
+  const paramountRow = page.getByTestId("matrix-row-paramount-plus");
+  await expect(paramountRow).toContainText("Non mappato");
+  await expect(paramountRow).toContainText("Mapping verificato");
+
   await page.getByTestId("matrix-filter-stale").click();
   await expect(page.getByTestId("provider-matrix")).toBeVisible();
   expect(api.unmatched).toEqual([]);

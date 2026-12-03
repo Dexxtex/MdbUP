@@ -292,3 +292,55 @@ describe("stato JustWatch per tipo media", () => {
     expect(row.justwatch.show.stale).toBe(true);
   });
 });
+
+describe("copertura mapping per fonte × media", () => {
+  it("un provider solo JustWatch non è in attenzione per TMDb che non ha", () => {
+    const jwOnly = provider({
+      tmdb_provider_id: null,
+      tmdb_provider_id_movie: null,
+      tmdb_provider_id_tv: null,
+      justwatch_provider_id: "ts424640",
+    });
+    const jwCollection = collection({
+      id: "jw-show",
+      source_key: "justwatch",
+      media_type: "SHOW",
+      last_valid_snapshot: snapshot("s-jw", "2026-01-09T10:00:00Z"),
+    });
+
+    const [row] = buildProviderMatrix([jwOnly], [jwCollection], [], NOW);
+
+    expect(row.coverage).toEqual({ justwatch: true, tmdbMovie: false, tmdbShow: false });
+    expect(row.missingSnapshot).toBe(false);
+    expect(row.needsAttention).toBe(false);
+  });
+
+  it("un provider solo TMDb film ignora JustWatch e serie che non ha", () => {
+    const movieOnly = provider({
+      tmdb_provider_id_tv: null,
+      justwatch_provider_id: null,
+    });
+    const tmdbMovie = collection({
+      id: "tmdb-movie",
+      source_key: "tmdb",
+      media_type: "MOVIE",
+      last_valid_snapshot: snapshot("s-movie", "2026-01-09T10:00:00Z"),
+    });
+
+    const [row] = buildProviderMatrix([movieOnly], [tmdbMovie], [], NOW);
+
+    expect(row.coverage).toEqual({ justwatch: false, tmdbMovie: true, tmdbShow: false });
+    expect(row.missingSnapshot).toBe(false);
+    expect(row.needsAttention).toBe(false);
+  });
+
+  it("un provider senza JustWatch resta in attenzione solo per i TMDb mancanti", () => {
+    const paramount = provider({ justwatch_provider_id: null });
+
+    const [row] = buildProviderMatrix([paramount], [], [], NOW);
+
+    expect(row.coverage).toEqual({ justwatch: false, tmdbMovie: true, tmdbShow: true });
+    expect(row.missingSnapshot).toBe(true);
+    expect(row.needsAttention).toBe(true);
+  });
+});

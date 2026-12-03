@@ -80,6 +80,9 @@ function JustWatchCell({
   mediaType: MediaType;
 }) {
   const state = mediaType === "MOVIE" ? row.justwatch.movie : row.justwatch.show;
+  if (!row.coverage.justwatch) {
+    return <span className="text-xs text-ink-faint">Non mappato</span>;
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <MapPill
@@ -105,6 +108,10 @@ function TmdbCell({
   row: ProviderMatrixRow;
   mediaType: MediaType;
 }) {
+  const covered = mediaType === "MOVIE" ? row.coverage.tmdbMovie : row.coverage.tmdbShow;
+  if (!covered) {
+    return <span className="text-xs text-ink-faint">Non mappato</span>;
+  }
   const state = mediaType === "MOVIE" ? row.tmdb.movie : row.tmdb.show;
   return (
     <div className="flex flex-col gap-1.5">

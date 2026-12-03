@@ -159,7 +159,7 @@ function JustWatchMappingCell({ provider }: { provider: Provider }) {
     ? "JustWatch verificato"
     : mapped
       ? "JustWatch da verificare"
-      : "JustWatch non verificato";
+      : "JustWatch non mappato";
   return (
     <div className="flex flex-col gap-1 text-xs">
       <StatusPill label={label} tone={verified ? "success" : "neutral"} />
@@ -219,23 +219,31 @@ function ProviderCard({
       </div>
 
       <div className="space-y-2">
-        <div>
-          <p className="mb-1 text-xs font-medium text-ink-muted">Mapping TMDb</p>
-          <div className="flex flex-wrap gap-1.5">
-            <StatusPill
-              label={`Film TMDb ${provider.mapping_verified_movie ? "verificato" : "da verificare"}`}
-              tone={provider.mapping_verified_movie ? "success" : "warning"}
-            />
-            <StatusPill
-              label={`Serie TMDb ${provider.mapping_verified_tv ? "verificato" : "da verificare"}`}
-              tone={provider.mapping_verified_tv ? "success" : "warning"}
-            />
+        {provider.tmdb_provider_id_movie != null || provider.tmdb_provider_id_tv != null ? (
+          <div>
+            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping TMDb</p>
+            <div className="flex flex-wrap gap-1.5">
+              {provider.tmdb_provider_id_movie != null ? (
+                <StatusPill
+                  label={`Film TMDb ${provider.mapping_verified_movie ? "verificato" : "da verificare"}`}
+                  tone={provider.mapping_verified_movie ? "success" : "warning"}
+                />
+              ) : null}
+              {provider.tmdb_provider_id_tv != null ? (
+                <StatusPill
+                  label={`Serie TMDb ${provider.mapping_verified_tv ? "verificato" : "da verificare"}`}
+                  tone={provider.mapping_verified_tv ? "success" : "warning"}
+                />
+              ) : null}
+            </div>
           </div>
-        </div>
-        <div>
-          <p className="mb-1 text-xs font-medium text-ink-muted">Mapping JustWatch</p>
-          <JustWatchMappingCell provider={provider} />
-        </div>
+        ) : null}
+        {hasJustWatchMapping(provider) ? (
+          <div>
+            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping JustWatch</p>
+            <JustWatchMappingCell provider={provider} />
+          </div>
+        ) : null}
         {provider.tvdb_company_id ? (
           <div>
             <p className="mb-1 text-xs font-medium text-ink-muted">Company TheTVDB</p>

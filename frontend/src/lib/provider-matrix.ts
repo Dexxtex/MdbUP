@@ -1,5 +1,5 @@
 import type { Binding, Collection, MediaType, Provider } from "../api/types";
-import { isJustWatchSource } from "./justwatch";
+import { hasJustWatchMapping, isJustWatchSource } from "./justwatch";
 
 /** Gli 8 servizi italiani della matrice comparativa Fase 9. */
 const PROVIDER_MATRIX_SERVICES: readonly string[] = [
@@ -52,8 +52,17 @@ interface MediaSnapshotState {
   stale: boolean;
 }
 
+/** Quali mapping (fonte × media) il provider possiede davvero: una cella
+ * senza mapping non è "da verificare", è assente. */
+export interface ProviderMappingCoverage {
+  justwatch: boolean;
+  tmdbMovie: boolean;
+  tmdbShow: boolean;
+}
+
 export interface ProviderMatrixRow {
   provider: Provider;
+  coverage: ProviderMappingCoverage;
   justwatch: {
     movieVerified: boolean;
     tvVerified: boolean;
@@ -177,18 +186,22 @@ export function buildProviderMatrix(
     const activeBindings = bindings.filter(
       (binding) => binding.enabled && collectionIds.has(binding.collection_id),
     ).length;
+    const coverage: ProviderMappingCoverage = {
+      justwatch: hasJustWatchMapping(provider) || justwatchCollections.length > 0,
+      tmdbMovie: provider.tmdb_provider_id_movie != null || movie.collections > 0,
+      tmdbShow: provider.tmdb_provider_id_tv != null || show.collections > 0,
+    };
     const missingSnapshot =
-      justwatchCollections.length === 0 ||
-      movie.collections === 0 ||
-      show.collections === 0 ||
-      justwatchLastSnapshot == null ||
-      movie.lastSnapshotAt == null ||
-      show.lastSnapshotAt == null;
+      (coverage.justwatch &&
+        (justwatchCollections.length === 0 || justwatchLastSnapshot == null)) ||
+      (coverage.tmdbMovie && (movie.collections === 0 || movie.lastSnapshotAt == null)) ||
+      (coverage.tmdbShow && (show.collections === 0 || show.lastSnapshotAt == null));
 
     const justwatchMovieVerified = justWatchVerifiedForMedia(provider, "MOVIE");
     const justwatchTvVerified = justWatchVerifiedForMedia(provider, "SHOW");
     return {
       provider,
+      coverage,
       justwatch: {
         movieVerified: justwatchMovieVerified,
         tvVerified: justwatchTvVerified,
@@ -212,7 +225,10 @@ export function buildProviderMatrix(
       activeBindings,
       missingSnapshot,
       needsAttention:
-        missingSnapshot || justwatchStale || movie.stale || show.stale,
+        missingSnapshot ||
+        (coverage.justwatch && justwatchStale) ||
+        (coverage.tmdbMovie && movie.stale) ||
+        (coverage.tmdbShow && show.stale),
     };
   });
 }
