@@ -20,6 +20,7 @@ function input(overrides: Partial<CollectionBuilderInput> = {}): CollectionBuild
     description: "Catalogo",
     offerType: "FLATRATE",
     genreIds: [28, 12],
+    genres: [],
     sourceCollectionId: "",
     sourceCollectionIds: [],
     sharedSnapshotId: "",
@@ -75,11 +76,50 @@ describe("buildCollectionPayload", () => {
     // Il profilo di pagamento è una proprietà misurata del provider: la UI non
     // manda più l'elenco, così un negozio non viene importato come abbonamento.
     expect(payload.offer_types).toBeUndefined();
-    expect(payload.year_from).toBe(2000);
-    expect(payload.year_to).toBe(2025);
+    // Gli anni non fanno più parte del form JustWatch; il payload non li manda.
+    expect(payload.year_from).toBeUndefined();
+    expect(payload.year_to).toBeUndefined();
     expect(payload.genre_ids).toEqual([]);
+    expect(payload.genres).toBeUndefined();
     expect(payload.window_days).toBeUndefined();
     expect(payload.source_collection_id).toBeUndefined();
+  });
+
+  it("costruisce il payload di una collezione statica senza provider né filtri", () => {
+    const payload = buildCollectionPayload(
+      input({
+        sourceKey: "static",
+        kind: "STATIC",
+        providerId: "",
+        genreIds: [28],
+        genres: ["act"],
+      }),
+    );
+    expect(payload.source_key).toBe("static");
+    expect(payload.kind).toBe("STATIC");
+    expect(payload.provider_id).toBeUndefined();
+    expect(payload.genre_ids).toEqual([]);
+    expect(payload.genres).toBeUndefined();
+    expect(payload.year_from).toBeUndefined();
+  });
+
+  it("manda le categorie JustWatch solo nel catalogo", () => {
+    const catalog = buildCollectionPayload(
+      input({ sourceKey: "justwatch", kind: "CATALOG", genres: ["act", "drm"] }),
+    );
+    expect(catalog.genres).toEqual(["act", "drm"]);
+
+    // Novità, in arrivo e classifiche non accettano il filtro: non si manda.
+    for (const kind of ["RECENTLY_ADDED", "UPCOMING", "CHART"] as const) {
+      const payload = buildCollectionPayload(
+        input({ sourceKey: "justwatch", kind, genres: ["act"] }),
+      );
+      expect(payload.genres).toBeUndefined();
+    }
+
+    // Il ramo TMDb non deve mai trascinare categorie JustWatch.
+    const tmdb = buildCollectionPayload(input({ genres: ["act"] }));
+    expect(tmdb.genres).toBeUndefined();
   });
 
   it("non invia filtri locali TMDb al ramo JustWatch", () => {

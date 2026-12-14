@@ -213,7 +213,11 @@ def list_runs(
     for row in rows:
         binding = bindings.get(row.binding_id)
         collection = collections.get(binding.collection_id) if binding else None
-        provider = providers.get(collection.provider_id) if collection else None
+        provider = (
+            providers.get(collection.provider_id)
+            if collection is not None and collection.provider_id is not None
+            else None
+        )
         views.append(
             run_view(
                 db,
@@ -232,7 +236,11 @@ def get_run(db: Session, run_id: uuid.UUID) -> RunView:
         raise NotFoundError("Run non trovato.", details={"run_id": str(run_id)})
     binding = bindings_repo.get_binding(db, run.binding_id)
     collection = collections_repo.get_collection(db, binding.collection_id) if binding else None
-    provider = providers_repo.get_provider(db, collection.provider_id) if collection else None
+    provider = (
+        providers_repo.get_provider(db, collection.provider_id)
+        if collection is not None and collection.provider_id is not None
+        else None
+    )
     return run_view(
         db,
         run,

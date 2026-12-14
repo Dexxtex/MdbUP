@@ -116,3 +116,24 @@ class JustWatchEpisode:
     episode_number: int | None = None
     offers: tuple[JustWatchOffer, ...] = ()
     raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class JustWatchSearchItem:
+    """One title from the ``searchTitles`` query (free-text site search)."""
+
+    node_id: str
+    media_type: MediaType
+    title: str
+    year: int | None = None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
+    # Template from the API: "/poster/{id}/{profile}/{slug}.{format}".
+    poster_template: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class JustWatchSearchPage:
+    items: tuple[JustWatchSearchItem, ...]
+    total: int

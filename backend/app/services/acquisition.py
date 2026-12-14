@@ -805,6 +805,11 @@ def _acquire_from_shared_snapshot(
 
 def _source_collection(db: Session, collection: Collection) -> SourceCollection:
     """Translate the persisted collection into the connector contract."""
+    if collection.provider_id is None:
+        raise SourceUnavailableError(
+            "La collezione non ha un provider: non può essere acquisita da una fonte.",
+            details={"collection_id": str(collection.id)},
+        )
     mapping = providers_repo.get_mapping(
         db,
         provider_id=collection.provider_id,
@@ -940,7 +945,10 @@ def _finalize(
         if media is not None:
             # Upcoming titles are not available yet: they must not enter the
             # availability history that drives the "appena rilevati" derivation.
-            if item.availability_status != AvailabilityStatus.UPCOMING.value:
+            if (
+                item.availability_status != AvailabilityStatus.UPCOMING.value
+                and collection.provider_id is not None
+            ):
                 # The row records the item's own offer type, picked with the
                 # provider's measured order as preference: a rental-only title
                 # inside a mixed collection must not be filed as flatrate.

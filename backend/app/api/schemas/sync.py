@@ -114,6 +114,8 @@ class PreviewOut(BaseModel):
     counts: PreviewCountsOut
     blocked: PreviewBlockedOut | None = None
     sample: dict[str, Any] = Field(default_factory=dict)
+    # Liste complete (tetto FULL_LIST_CAP) per il diff: to_add/to_remove/unchanged.
+    lists: dict[str, Any] = Field(default_factory=dict)
     snapshot_id: uuid.UUID | None = None
     snapshot_hash: str | None = None
     plan_hash: str | None = None

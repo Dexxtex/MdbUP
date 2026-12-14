@@ -11,6 +11,9 @@ import { useLogout } from "../hooks/mutations";
 import { useRuns, useSession } from "../hooks/queries";
 import { Button } from "../components/ui/primitives";
 import { HealthCluster } from "../components/ui/health-cluster";
+import { CommandPalette } from "../components/ui/command-palette";
+import { Kbd } from "../components/ui/kbd";
+import { QuickSyncMenu } from "../components/ui/quick-sync-menu";
 import { ThemeToggle } from "../components/ui/theme-toggle";
 import {
   IconActivity,
@@ -24,6 +27,8 @@ import {
   IconLogout,
   IconMenu,
   IconRefresh,
+  IconSearch,
+  IconServer,
   IconSettings,
   IconShield,
   IconX,
@@ -66,6 +71,7 @@ const navigation: NavItem[] = [
     testId: "nav-collections",
   },
   { to: "/app/bindings", label: "Binding", end: false, icon: IconLink, testId: "nav-bindings" },
+  { to: "/app/sources", label: "Sorgenti", end: false, icon: IconServer, testId: "nav-sources" },
   { to: "/app/runs", label: "Run", end: false, icon: IconActivity, testId: "nav-runs" },
   {
     to: "/app/settings",
@@ -161,6 +167,18 @@ export function AppLayout() {
   const firstDrawerLinkRef = useRef<HTMLAnchorElement>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((current) => !current);
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     // Focus the main region for screen readers, but do not let the browser
@@ -337,6 +355,19 @@ export function AppLayout() {
                 <p className="truncate text-sm font-medium text-ink">{section}</p>
               </div>
 
+              <button
+                type="button"
+                data-testid="global-search-trigger"
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-xs text-ink-muted hover:border-line-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <IconSearch />
+                <span className="hidden md:inline">Cerca…</span>
+                <Kbd className="hidden md:inline-flex">Ctrl K</Kbd>
+              </button>
+
+              <QuickSyncMenu />
+
               <HealthCluster className="hidden sm:flex" />
 
               <NavLink
@@ -402,6 +433,7 @@ export function AppLayout() {
           </footer>
         </div>
       </div>
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

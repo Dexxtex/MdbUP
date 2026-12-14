@@ -112,6 +112,7 @@ interface SnapshotFreshness {
 function freshnessByProvider(collections: readonly Collection[]): Map<string, SnapshotFreshness> {
   const result = new Map<string, SnapshotFreshness>();
   for (const collection of collections) {
+    if (!collection.provider_id) continue;
     const current = result.get(collection.provider_id) ?? {
       lastValidAt: null,
       collections: 0,
@@ -804,6 +805,7 @@ export default function ProvidersPage() {
   const collectionsByProvider = useMemo(() => {
     const grouped = new Map<string, Collection[]>();
     for (const collection of collections.data ?? []) {
+      if (!collection.provider_id) continue;
       const list = grouped.get(collection.provider_id) ?? [];
       list.push(collection);
       grouped.set(collection.provider_id, list);

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   useBindings,
@@ -10,6 +10,7 @@ import {
 } from "../hooks/queries";
 import type {
   AlertSeverity,
+  Binding,
   DashboardAlert,
   DashboardApiProviderUsage,
   DashboardJobRow,
@@ -18,6 +19,8 @@ import type {
   DashboardSyncRunRow,
 } from "../api/types";
 import { AttentionRunCard } from "../components/dashboard/attention-runs";
+import { BindingsGrid } from "../components/dashboard/bindings-grid";
+import { DiffSyncDrawer } from "../components/bindings/diff-sync-drawer";
 import { CatalogChangeDirectionBadge } from "../components/ui/badges";
 import { DataTable, type Column } from "../components/ui/data-table";
 import {
@@ -226,6 +229,7 @@ const sourceColumns: Column<DashboardSourceRow>[] = [
 ];
 
 export default function DashboardPage() {
+  const [diffBinding, setDiffBinding] = useState<Binding | null>(null);
   const dashboard = useDashboard();
   const bindings = useBindings();
   const runs = useRuns({});
@@ -356,6 +360,18 @@ export default function DashboardPage() {
             testId="kpi-backup"
           />
         </div>
+
+        <BindingsGrid
+          bindings={bindingList}
+          runs={runList}
+          onOpenDiff={(binding) => setDiffBinding(binding)}
+        />
+
+        <DiffSyncDrawer
+          binding={diffBinding}
+          open={diffBinding !== null}
+          onClose={() => setDiffBinding(null)}
+        />
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card testId="dashboard-catalog-changes">

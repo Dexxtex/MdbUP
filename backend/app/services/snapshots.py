@@ -34,6 +34,21 @@ class SnapshotSummary:
     last_verified_at: datetime | None
 
 
+TMDb_POSTER_BASE = "https://image.tmdb.org/t/p/w342"
+
+
+def poster_url_for(media: Media | None, payload: dict[str, object]) -> str | None:
+    """Poster: prima il dato salvato in Media, poi il poster_path TMDb grezzo."""
+    if media is not None and isinstance(media.metadata_json, dict):
+        stored = media.metadata_json.get("poster_url")
+        if isinstance(stored, str) and stored:
+            return stored
+    raw = payload.get("poster_path")
+    if isinstance(raw, str) and raw:
+        return f"{TMDb_POSTER_BASE}{raw}"
+    return None
+
+
 @dataclass(frozen=True)
 class SnapshotItemView:
     position: int
@@ -41,6 +56,8 @@ class SnapshotItemView:
     media_type: str | None
     tmdb_id: int | None
     imdb_id: str | None
+    tvdb_id: int | None
+    poster_url: str | None
     title: str | None
     release_year: int | None
     resolution_status: str
@@ -128,6 +145,8 @@ def list_snapshot_items(
                 media_type=media.media_type if media is not None else None,
                 tmdb_id=media.tmdb_id if media is not None else None,
                 imdb_id=media.imdb_id if media is not None else None,
+                tvdb_id=media.tvdb_id if media is not None else None,
+                poster_url=poster_url_for(media, payload),
                 title=media.title if media is not None else None,
                 release_year=media.release_year if media is not None else None,
                 resolution_status=item.resolution_status,

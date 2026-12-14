@@ -136,13 +136,17 @@ class CollectionCreateIn(BaseModel):
     media_type: Literal["MOVIE", "SHOW"]
     name: str = Field(min_length=3, max_length=300)
     slug: str = Field(min_length=3, max_length=200, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-    source_key: Literal["tmdb", "justwatch", "combined"] = "tmdb"
-    kind: Literal["CATALOG", "RECENTLY_ADDED", "CUSTOM_FILTER", "CHART", "UPCOMING"] = "CATALOG"
+    source_key: Literal["tmdb", "justwatch", "combined", "static"] = "tmdb"
+    kind: Literal["CATALOG", "RECENTLY_ADDED", "CUSTOM_FILTER", "CHART", "UPCOMING", "STATIC"] = (
+        "CATALOG"
+    )
     # Only meaningful for source_key=combined.
     combine_mode: Literal["UNION", "INTERSECTION"] = "UNION"
     offer_types: list[Literal["FLATRATE", "RENT", "BUY", "ADS", "FREE"]] | None = None
     genre_ids: list[int] = Field(default_factory=list, max_length=20)
     exclude_genre_ids: list[int] = Field(default_factory=list, max_length=20)
+    # Categorie JustWatch (short name validati live): solo source_key=justwatch.
+    genres: list[str] = Field(default_factory=list, max_length=20)
     monetization_type: Literal["FLATRATE", "RENT", "BUY", "ADS", "FREE"] = "FLATRATE"
     window_days: int | None = Field(default=None, ge=1, le=90)
     source_collection_id: uuid.UUID | None = None
@@ -163,6 +167,12 @@ class CollectionCreateIn(BaseModel):
     @classmethod
     def _unique_genres(cls, value: list[int]) -> list[int]:
         return list(dict.fromkeys(value))
+
+    @field_validator("genres")
+    @classmethod
+    def _clean_genres(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value if item.strip()]
+        return list(dict.fromkeys(cleaned))
 
     @field_validator("source_collection_ids")
     @classmethod
@@ -188,12 +198,16 @@ class CollectionCreateIn(BaseModel):
 class CollectionUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=3, max_length=300)
     # The source of an existing collection is immutable; it is validated, not changed.
-    source_key: Literal["tmdb", "justwatch", "combined"] | None = None
-    kind: Literal["CATALOG", "RECENTLY_ADDED", "CUSTOM_FILTER", "CHART", "UPCOMING"] | None = None
+    source_key: Literal["tmdb", "justwatch", "combined", "static"] | None = None
+    kind: (
+        Literal["CATALOG", "RECENTLY_ADDED", "CUSTOM_FILTER", "CHART", "UPCOMING", "STATIC"] | None
+    ) = None
     combine_mode: Literal["UNION", "INTERSECTION"] | None = None
     offer_types: list[Literal["FLATRATE", "RENT", "BUY", "ADS", "FREE"]] | None = None
     genre_ids: list[int] | None = Field(default=None, max_length=20)
     exclude_genre_ids: list[int] | None = Field(default=None, max_length=20)
+    # None = non toccare le categorie esistenti; [] = rimuoverle.
+    genres: list[str] | None = Field(default=None, max_length=20)
     monetization_type: Literal["FLATRATE", "RENT", "BUY", "ADS", "FREE"] | None = None
     window_days: int | None = Field(default=None, ge=1, le=90)
     source_collection_id: uuid.UUID | None = None
@@ -222,6 +236,14 @@ class CollectionUpdateIn(BaseModel):
     def _unique_genres(cls, value: list[int] | None) -> list[int] | None:
         return list(dict.fromkeys(value)) if value is not None else None
 
+    @field_validator("genres")
+    @classmethod
+    def _clean_genres(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [item.strip() for item in value if item.strip()]
+        return list(dict.fromkeys(cleaned))
+
     @field_validator("source_collection_ids")
     @classmethod
     def _unique_sources(cls, value: list[uuid.UUID] | None) -> list[uuid.UUID] | None:
@@ -241,6 +263,38 @@ class CollectionUpdateIn(BaseModel):
         ):
             raise ValueError("year_from non può superare year_to.")
         return self
+
+
+class StaticItemIn(BaseModel):
+    """Un titolo da aggiungere a una collezione statica: serve almeno un ID."""
+
+    media_type: Literal["MOVIE", "SHOW"]
+    tmdb_id: int | None = Field(default=None, ge=1)
+    imdb_id: str | None = Field(default=None, max_length=20)
+    tvdb_id: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, max_length=512)
+    year: int | None = Field(default=None, ge=1870, le=2100)
+    poster_url: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _external_id_required(self) -> StaticItemIn:
+        if self.tmdb_id is None and not (self.imdb_id or "").strip() and self.tvdb_id is None:
+            raise ValueError("Serve almeno un ID esterno (TMDb, IMDb o TVDB).")
+        if self.imdb_id is not None:
+            self.imdb_id = self.imdb_id.strip() or None
+        return self
+
+
+class StaticItemsAddIn(BaseModel):
+    items: list[StaticItemIn] = Field(min_length=1, max_length=100)
+
+
+class StaticItemsRemoveIn(BaseModel):
+    media_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class StaticItemsOrderIn(BaseModel):
+    media_ids: list[uuid.UUID] = Field(max_length=5000)
 
 
 class ProviderCreateIn(BaseModel):

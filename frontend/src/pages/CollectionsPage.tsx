@@ -255,7 +255,16 @@ export default function CollectionsPage() {
         title="Collezioni"
         description="Raccolte disponibili per provider, con origine, base della data e freschezza dello snapshot."
         actions={
-          <Button onClick={() => navigate("/app/collections/new")}>Nuova collezione</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => navigate("/app/collections/new?source=static")}
+              data-testid="new-static-collection"
+            >
+              Nuova statica
+            </Button>
+            <Button onClick={() => navigate("/app/collections/new")}>Nuova collezione</Button>
+          </div>
         }
       />
 

@@ -49,6 +49,7 @@ import {
   isJustWatchSource,
 } from "../lib/justwatch";
 import { IconSearch, IconTrash } from "../components/ui/icons";
+import { StaticItemsPanel } from "../components/collections/static-items-panel";
 
 const snapshotColumns: Column<Snapshot>[] = [
   {
@@ -232,6 +233,7 @@ export default function CollectionDetailPage() {
   }
 
   const data = collection.data;
+  const isStatic = data.kind === "STATIC";
   const latest = data.latest_snapshot ?? data.last_valid_snapshot ?? null;
   const snapshotRows = snapshots.data ?? [];
 
@@ -288,22 +290,26 @@ export default function CollectionDetailPage() {
             >
               Modifica
             </Link>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                void createSourcePreview
-                  .mutateAsync({ collection_id: data.id })
-                  .then((result) => setSourcePreviewId(result.preview_id))
-                  .catch(() => undefined);
-              }}
-              busy={createSourcePreview.isPending}
-              data-testid="source-only-preview"
-            >
-              Anteprima source-only
-            </Button>
-            <Button onClick={() => acquire.mutate()} busy={acquire.isPending}>
-              Acquisisci snapshot
-            </Button>
+            {!isStatic ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    void createSourcePreview
+                      .mutateAsync({ collection_id: data.id })
+                      .then((result) => setSourcePreviewId(result.preview_id))
+                      .catch(() => undefined);
+                  }}
+                  busy={createSourcePreview.isPending}
+                  data-testid="source-only-preview"
+                >
+                  Anteprima source-only
+                </Button>
+                <Button onClick={() => acquire.mutate()} busy={acquire.isPending}>
+                  Acquisisci snapshot
+                </Button>
+              </>
+            ) : null}
             <Button
               variant="danger"
               busy={deleteCollection.isPending}
@@ -318,6 +324,10 @@ export default function CollectionDetailPage() {
         }
       />
       <StaleBanner updatedAt={collection.dataUpdatedAt} />
+      {isStatic ? (
+        <StaticItemsPanel collection={data} />
+      ) : (
+        <>
       {deleteCollection.isError ? (
         <div className="mb-4">
           <ErrorState error={deleteCollection.error} />
@@ -630,6 +640,9 @@ export default function CollectionDetailPage() {
           </dl>
         </Card>
       </div>
+
+        </>
+      )}
 
       <p className="mt-6 text-sm text-ink-muted">
         <Link to="/app/collections" className="font-medium text-accent underline">

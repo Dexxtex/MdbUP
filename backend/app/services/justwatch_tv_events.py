@@ -134,6 +134,9 @@ def _show_targets(db: Session, collection: Collection, *, limit: int) -> list[_S
         .order_by(SnapshotItem.position)
     ).all()
     targets: list[_ShowTarget] = []
+    provider_id = collection.provider_id
+    if provider_id is None:
+        return targets
     for item, media in rows:
         node_id = str((item.source_payload or {}).get("id") or "").strip()
         if not node_id:
@@ -142,7 +145,7 @@ def _show_targets(db: Session, collection: Collection, *, limit: int) -> list[_S
             _ShowTarget(
                 media=media,
                 node_id=node_id,
-                provider_id=collection.provider_id,
+                provider_id=provider_id,
                 country_code=collection.country_code,
                 source_id=collection.source_id,
             )

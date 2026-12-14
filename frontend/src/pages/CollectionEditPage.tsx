@@ -8,6 +8,7 @@ import {
   useCollection,
   useCollections,
   useGenres,
+  useJustWatchGenres,
   useProviders,
   useSettings,
 } from "../hooks/queries";
@@ -57,6 +58,7 @@ const KIND_LABELS: Record<CollectionKind, string> = {
   CUSTOM_FILTER: "Combinata multi-provider",
   CHART: "Classifica",
   UPCOMING: "In arrivo",
+  STATIC: "Statica",
 };
 
 const JUSTWATCH_KIND_LABELS: Record<CollectionKind, string> = {
@@ -65,6 +67,7 @@ const JUSTWATCH_KIND_LABELS: Record<CollectionKind, string> = {
   CUSTOM_FILTER: "Combinata multi-provider",
   CHART: "Classifica",
   UPCOMING: "In arrivo",
+  STATIC: "Statica",
 };
 
 const MONETIZATION_OPTIONS = [
@@ -94,6 +97,11 @@ const SOURCE_OPTIONS: readonly {
     value: "combined",
     label: "Combinata locale",
     description: "Unione o intersezione di snapshot JustWatch e TMDb.",
+  },
+  {
+    value: "static",
+    label: "Collezione statica",
+    description: "Lista curata a mano: aggiungi titoli da Esplora Sorgenti.",
   },
 ];
 
@@ -168,7 +176,10 @@ export default function CollectionEditPage() {
   const [searchParams] = useSearchParams();
   const querySource = searchParams.get("source") ?? searchParams.get("source_key");
   const initialSource: BuilderSource =
-    querySource === "tmdb" || querySource === "justwatch" || querySource === "combined"
+    querySource === "tmdb" ||
+    querySource === "justwatch" ||
+    querySource === "combined" ||
+    querySource === "static"
       ? querySource
       : "justwatch";
   const kindParam = searchParams.get("kind");
@@ -176,7 +187,9 @@ export default function CollectionEditPage() {
     ? kindParam
     : initialSource === "combined"
       ? "CUSTOM_FILTER"
-      : "CATALOG";
+      : initialSource === "static"
+        ? "STATIC"
+        : "CATALOG";
   const initialMedia: MediaType =
     searchParams.get("media_type") === "SHOW" ? "SHOW" : "MOVIE";
   const collection = useCollection(collectionId);
@@ -212,6 +225,9 @@ export default function CollectionEditPage() {
   const [minVoteCount, setMinVoteCount] = useState("");
   const [yearFrom, setYearFrom] = useState("");
   const [yearTo, setYearTo] = useState("");
+  // Categorie JustWatch: short name canonici, elenco letto dall'endpoint.
+  const [jwGenres, setJwGenres] = useState<string[]>([]);
+  const [jwGenreQuery, setJwGenreQuery] = useState("");
   const [originalLanguage, setOriginalLanguage] = useState("");
   const [localSortBy, setLocalSortBy] = useState("vote_average.desc");
   const [windowDays, setWindowDays] = useState("14");
@@ -221,6 +237,7 @@ export default function CollectionEditPage() {
 
   const defaultSource = resolveDefaultSource(settings.data?.default_source);
   const isCombined = sourceKey === "combined";
+  const isStatic = sourceKey === "static";
 
   useEffect(() => {
     if (isEdit || sourceTouched || !settings.isSuccess) return;
@@ -228,6 +245,10 @@ export default function CollectionEditPage() {
   }, [defaultSource, isEdit, sourceTouched, settings.isSuccess]);
 
   const genres = useGenres(mediaType);
+  // Le categorie servono solo al catalogo: novità, in arrivo e classifiche non le accettano.
+  const justwatchGenres = useJustWatchGenres(
+    sourceKey === "justwatch" && kind === "CATALOG",
+  );
   const collections = useCollections({
     providerId: kind === "CUSTOM_FILTER" || isCombined ? "" : providerId,
     mediaType,
@@ -248,7 +269,7 @@ export default function CollectionEditPage() {
           : "tmdb",
     );
     setSourceTouched(true);
-    setProviderId(data.provider_id);
+    setProviderId(data.provider_id ?? "");
     setMediaType(data.media_type);
     setKind(data.kind);
     setName(data.name);
@@ -281,6 +302,9 @@ export default function CollectionEditPage() {
     setMinVoteCount(String(data.filters?.min_vote_count ?? ""));
     setYearFrom(String(data.filters?.year_from ?? ""));
     setYearTo(String(data.filters?.year_to ?? ""));
+    setJwGenres(
+      Array.isArray(data.filters?.genres) ? data.filters.genres.map(String) : [],
+    );
     setOriginalLanguage(String(data.filters?.original_language ?? ""));
     setLocalSortBy(String(data.filters?.sort_by ?? "vote_average.desc"));
     setWindowDays(String(data.filters?.window_days ?? 14));
@@ -369,7 +393,7 @@ export default function CollectionEditPage() {
 
   const onSubmit = () => {
     setFormError(null);
-    if (!isCombined && kind !== "CUSTOM_FILTER" && !providerId) {
+    if (!isCombined && !isStatic && kind !== "CUSTOM_FILTER" && !providerId) {
       setFormError("Seleziona un provider.");
       return;
     }
@@ -421,10 +445,6 @@ export default function CollectionEditPage() {
       setFormError("La finestra deve essere tra 1 e 90 giorni.");
       return;
     }
-    if (sourceKey === "justwatch" && yearFrom && yearTo && Number(yearFrom) > Number(yearTo)) {
-      setFormError("L'anno iniziale non può superare quello finale.");
-      return;
-    }
     const base = buildCollectionPayload({
       sourceKey,
       combineMode,
@@ -436,6 +456,7 @@ export default function CollectionEditPage() {
       description,
       offerType: monetization,
       genreIds,
+      genres: jwGenres,
       sourceCollectionId,
       sourceCollectionIds,
       sharedSnapshotId,
@@ -450,7 +471,9 @@ export default function CollectionEditPage() {
       isActive,
     });
     if (isEdit) {
-      update.mutate(base, { onSuccess: () => navigate("/app/collections") });
+      update.mutate(base, { onSuccess: () => navigate(`/app/collections/${collectionId}`) });
+    } else if (sourceKey === "static") {
+      void create.mutateAsync(base).then((created) => navigate(`/app/collections/${created.id}`));
     } else {
       create.mutate(base, { onSuccess: () => navigate("/app/collections") });
     }
@@ -488,6 +511,22 @@ export default function CollectionEditPage() {
         </div>
       ) : null}
 
+      {isStatic ? (
+        <div className="mb-4">
+          <InlineNotice tone="info">
+            I titoli di una collezione statica si gestiscono dalla pagina della collezione
+            (aggiungi, rimuovi, riordina).{isEdit && collectionId ? (
+              <>
+                {" "}
+                <Link className="font-medium text-accent underline" to={`/app/collections/${collectionId}`}>
+                  Apri gli elementi
+                </Link>
+              </>
+            ) : null}
+          </InlineNotice>
+        </div>
+      ) : null}
+
       <div
         data-testid="collection-builder"
         className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
@@ -497,7 +536,9 @@ export default function CollectionEditPage() {
             step={1}
             title="Provider e tipo di contenuto"
             description={
-              isCombined
+              isStatic
+                ? "Una collezione statica è una lista curata a mano: nessun provider e nessuna acquisizione. I titoli si aggiungono da Esplora Sorgenti."
+                : isCombined
                 ? "La combinata locale fonde o interseca gli snapshot JustWatch e TMDb già acquisiti."
                 : isJustWatch
                   ? "JustWatch usa il package JustWatch configurato sul provider, verificato o manuale; film e serie restano separati."
@@ -509,7 +550,7 @@ export default function CollectionEditPage() {
               <div
                 role="radiogroup"
                 aria-label="Fonte della collezione"
-                className="grid gap-2 sm:grid-cols-3"
+                className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
               >
                 {SOURCE_OPTIONS.map((option) => {
                   const selected = sourceKey === option.value;
@@ -525,7 +566,13 @@ export default function CollectionEditPage() {
                         setSourceTouched(true);
                         setSourceKey(option.value);
                         setProviderId("");
-                        setKind(option.value === "combined" ? "CUSTOM_FILTER" : "CATALOG");
+                        setKind(
+                          option.value === "combined"
+                            ? "CUSTOM_FILTER"
+                            : option.value === "static"
+                              ? "STATIC"
+                              : "CATALOG",
+                        );
                         setGenreIds([]);
                         setExcludeGenreIds([]);
                         setSourceCollectionId("");
@@ -576,6 +623,7 @@ export default function CollectionEditPage() {
               </div>
             ) : null}
 
+            {!isStatic ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 id="collection-provider"
@@ -637,6 +685,7 @@ export default function CollectionEditPage() {
                 </Select>
               </Field>
             </div>
+            ) : null}
 
             <div className="mt-4">
               <p className="mb-2 text-xs font-medium text-ink-muted">Tipo media</p>
@@ -644,7 +693,7 @@ export default function CollectionEditPage() {
                 <ToggleChip
                   testId="media-type-MOVIE"
                   pressed={mediaType === "MOVIE"}
-                  disabled={isEdit || lockMovie}
+                  disabled={isEdit || lockMovie || (isStatic && isEdit)}
                   title={lockMovie ? "Il provider selezionato copre solo le serie TV" : undefined}
                   onClick={() => {
                     setMediaType("MOVIE");
@@ -754,6 +803,7 @@ export default function CollectionEditPage() {
 
           ) : null}
 
+          {!isStatic ? (
           <BuilderSection
             step={3}
             title="Filtri e finestra"
@@ -761,7 +811,7 @@ export default function CollectionEditPage() {
               isCombined
                 ? "Scegli le collezioni sorgente e come combinare i loro snapshot."
                 : isJustWatch
-                  ? "Anni di uscita; niente filtri TMDb o locali. I tipi di offerta arrivano dal provider."
+                  ? "Categorie della fonte; niente filtri TMDb o locali. I tipi di offerta arrivano dal provider."
                   : "Monetizzazione, filtri locali e finestra per le liste 'Appena rilevati'."
             }
           >
@@ -784,27 +834,72 @@ export default function CollectionEditPage() {
             ) : null}
 
             {isJustWatch ? (
-              <div className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
-                <Field id="justwatch-year-from" label="Anno da" hint="Facoltativo.">
-                  <Input
-                    id="justwatch-year-from"
-                    type="number"
-                    min={1900}
-                    max={2100}
-                    value={yearFrom}
-                    onChange={(event) => setYearFrom(event.target.value)}
-                  />
-                </Field>
-                <Field id="justwatch-year-to" label="Anno a" hint="Facoltativo.">
-                  <Input
-                    id="justwatch-year-to"
-                    type="number"
-                    min={1900}
-                    max={2100}
-                    value={yearTo}
-                    onChange={(event) => setYearTo(event.target.value)}
-                  />
-                </Field>
+              <div className="mt-5 border-t border-line pt-4">
+                <p className="mb-1 text-xs font-medium text-ink-muted">Categoria</p>
+                <p className="mb-2 text-xs text-ink-faint">
+                  Categorie della fonte (JustWatch), lette dall&apos;endpoint. Nessuna
+                  selezione = intero catalogo del provider.
+                </p>
+                {kind !== "CATALOG" ? (
+                  <InlineNotice tone="info">
+                    Le categorie si applicano solo alle collezioni di catalogo: per novità,
+                    in arrivo e classifiche la fonte non le accetta.
+                  </InlineNotice>
+                ) : justwatchGenres.isError ? (
+                  <InlineNotice tone="warning">
+                    Categorie JustWatch non disponibili in questo momento: puoi salvare senza
+                    categorie e riprovare più tardi.
+                  </InlineNotice>
+                ) : (
+                  <>
+                    <div className="relative mb-3">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
+                        <IconSearch />
+                      </span>
+                      <Input
+                        value={jwGenreQuery}
+                        onChange={(event) => setJwGenreQuery(event.target.value)}
+                        placeholder="Cerca una categoria…"
+                        aria-label="Cerca una categoria JustWatch"
+                        className="pl-9"
+                      />
+                    </div>
+                    {justwatchGenres.isPending ? (
+                      <p className="text-xs text-ink-muted">Caricamento categorie…</p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-2">
+                      {(justwatchGenres.data?.items ?? [])
+                        .filter((genre) =>
+                          jwGenreQuery.trim()
+                            ? genre.name
+                                .toLowerCase()
+                                .includes(jwGenreQuery.trim().toLowerCase())
+                            : true,
+                        )
+                        .map((genre) => (
+                          <ToggleChip
+                            key={genre.short_name}
+                            testId={`jw-genre-${genre.short_name}`}
+                            pressed={jwGenres.includes(genre.short_name)}
+                            onClick={() =>
+                              setJwGenres((current) =>
+                                current.includes(genre.short_name)
+                                  ? current.filter((value) => value !== genre.short_name)
+                                  : [...current, genre.short_name],
+                              )
+                            }
+                          >
+                            {genre.name}
+                          </ToggleChip>
+                        ))}
+                    </div>
+                    {jwGenres.length > 0 ? (
+                      <p className="mt-3 text-xs text-ink-muted">
+                        {formatNumber(jwGenres.length)} categorie incluse.
+                      </p>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -1036,6 +1131,7 @@ export default function CollectionEditPage() {
               </div>
             ) : null}
           </BuilderSection>
+          ) : null}
 
           <BuilderSection step={4} title="Identità della collezione">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1113,19 +1209,31 @@ export default function CollectionEditPage() {
             <dl className="mt-3">
               <PreviewRow
                 label="Fonte"
-                value={isCombined ? "Combinata locale" : isJustWatch ? "JustWatch" : "TMDb"}
+                value={
+                  isStatic
+                    ? "Collezione statica"
+                    : isCombined
+                      ? "Combinata locale"
+                      : isJustWatch
+                        ? "JustWatch"
+                        : "TMDb"
+                }
               />
-              <PreviewRow
-                label="Provider"
-                value={selectedProvider?.name ?? (providerId ? providerId.slice(0, 8) : "—")}
-              />
+              {!isStatic ? (
+                <PreviewRow
+                  label="Provider"
+                  value={selectedProvider?.name ?? (providerId ? providerId.slice(0, 8) : "—")}
+                />
+              ) : null}
               <PreviewRow label="Tipo" value={mediaType === "MOVIE" ? "Film" : "Serie TV"} />
               <PreviewRow
                 label="Costruzione"
                 value={
-                  isCombined
-                    ? "Combinata locale (JustWatch + TMDb)"
-                    : (isJustWatch ? JUSTWATCH_KIND_LABELS : KIND_LABELS)[kind]
+                  isStatic
+                    ? "Statica (curata a mano)"
+                    : isCombined
+                      ? "Combinata locale (JustWatch + TMDb)"
+                      : (isJustWatch ? JUSTWATCH_KIND_LABELS : KIND_LABELS)[kind]
                 }
               />
               {sourceKey === "tmdb" ? (
@@ -1138,7 +1246,23 @@ export default function CollectionEditPage() {
                 />
               ) : null}
               {isJustWatch ? (
-                <PreviewRow label="Anni" value={`${yearFrom || "—"} → ${yearTo || "—"}`} />
+                <PreviewRow
+                  label="Categorie"
+                  value={
+                    kind !== "CATALOG"
+                      ? "non applicabili a questo tipo"
+                      : jwGenres.length === 0
+                        ? "Tutte"
+                        : jwGenres
+                            .map(
+                              (short) =>
+                                (justwatchGenres.data?.items ?? []).find(
+                                  (genre) => genre.short_name === short,
+                                )?.name ?? short,
+                            )
+                            .join(", ")
+                  }
+                />
               ) : sourceKey === "tmdb" ? (
                 <PreviewRow
                   label="Generi inclusi"

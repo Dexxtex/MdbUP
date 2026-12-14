@@ -38,7 +38,11 @@ def backfill_from_snapshots(db: Session) -> BackfillOutcome:
     touched = 0
     for snapshot in snapshots:
         collection = db.get(Collection, snapshot.collection_id)
-        if collection is None or collection.kind == CollectionKind.RECENTLY_ADDED.value:
+        if (
+            collection is None
+            or collection.provider_id is None
+            or collection.kind in {CollectionKind.RECENTLY_ADDED.value, CollectionKind.STATIC.value}
+        ):
             continue
         preferred = [str(value).upper() for value in (collection.offer_types or [])]
         snapshot_items = db.scalars(

@@ -44,6 +44,8 @@ from app.integrations.justwatch.models import (
     JustWatchOffer,
     JustWatchPackage,
     JustWatchPage,
+    JustWatchSearchItem,
+    JustWatchSearchPage,
     JustWatchSeason,
     JustWatchTitle,
 )
@@ -57,6 +59,7 @@ from app.integrations.justwatch.queries import (
     QUERY_NEW_TITLES,
     QUERY_PACKAGES,
     QUERY_POPULAR_TITLES,
+    QUERY_SEARCH_TITLES,
     QUERY_SEASONS,
     QUERY_STREAMING_CHARTS,
 )
@@ -479,6 +482,61 @@ class JustWatchClient:
                 )
             )
         return packages
+
+    def search_titles(
+        self,
+        query: str,
+        country: str = "IT",
+        language: str = "it",
+        *,
+        first: int = 20,
+        location: str | None = None,
+    ) -> JustWatchSearchPage:
+        """Free-text title search (``searchTitles``), mixed movies and shows.
+
+        ``source`` is a required URL-like tracking string on the endpoint; the
+        site sends the search page URL, and any URL is accepted (verified live).
+        """
+        text = query.strip()
+        if len(text) < 2:
+            return JustWatchSearchPage(items=(), total=0)
+        size = max(1, min(int(first), 50))
+        data = self._execute(
+            QUERY_SEARCH_TITLES,
+            {
+                "country": country,
+                "language": language,
+                "first": size,
+                "searchQuery": text,
+                "location": location
+                or f"https://www.justwatch.com/{language.lower()}/ricerca?q={text}",
+            },
+            operation="searchTitles",
+            connection="searchTitles",
+        )
+        connection = data["searchTitles"]
+        items: list[JustWatchSearchItem] = []
+        for edge in connection.get("edges") or []:
+            node = edge.get("node") or {}
+            parsed = _parse_title(node)
+            if parsed is None:
+                continue
+            content = node.get("content") or {}
+            poster = content.get("posterUrl")
+            items.append(
+                JustWatchSearchItem(
+                    node_id=parsed.node_id,
+                    media_type=parsed.media_type,
+                    title=parsed.title,
+                    year=parsed.year,
+                    tmdb_id=parsed.tmdb_id,
+                    imdb_id=parsed.imdb_id,
+                    poster_template=poster if isinstance(poster, str) and poster else None,
+                    raw=node,
+                )
+            )
+        total = _to_int(connection.get("totalCount")) or len(items)
+        return JustWatchSearchPage(items=tuple(items), total=total)
 
     def list_genres(self, language: str) -> list[dict[str, Any]]:
         data = self._execute(

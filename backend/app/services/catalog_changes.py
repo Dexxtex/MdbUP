@@ -278,7 +278,8 @@ def _events_in_window(db: Session, *, cutoff: datetime) -> list[CatalogChange]:
     events: list[CatalogChange] = []
     for collection, previous, current, detected_at, media_id, direction in specs:
         media = media_by_id.get(media_id)
-        if media is None:
+        if media is None or collection.provider_id is None:
+            # Una collezione statica non è un catalogo di fonte: niente feed.
             continue
         provider = providers.get(collection.provider_id)
         source = sources.get(collection.source_id)

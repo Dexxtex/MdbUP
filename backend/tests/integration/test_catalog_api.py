@@ -217,6 +217,70 @@ def test_acquire_runs_eagerly_and_creates_valid_snapshot(
 
 
 @respx.mock
+def test_acquire_deduplicates_overlapping_tmdb_pages_into_a_valid_snapshot(
+    client, admin, seeded, app_settings
+) -> None:
+    """TMDb ripete un titolo fra due pagine: lo snapshot resta valido, senza duplicati.
+
+    Era il caso MUBI: 49 titoli su due pagine (stessa popolarità, pagine che si
+    sovrappongono) rendevano ogni snapshot WARNINGS/duplicati e quindi invalido.
+    """
+    _set_tmdb_credential(app_settings)
+    pages = {
+        1: [
+            {"id": 603, "title": "Matrix", "release_date": "1999-03-31", "popularity": 42.0},
+            {
+                "id": 604,
+                "title": "Matrix Reloaded",
+                "release_date": "2003-05-15",
+                "popularity": 30.0,
+            },
+        ],
+        2: [
+            {
+                "id": 604,
+                "title": "Matrix Reloaded",
+                "release_date": "2003-05-15",
+                "popularity": 30.0,
+            },
+            {
+                "id": 605,
+                "title": "Matrix Revolutions",
+                "release_date": "2003-11-05",
+                "popularity": 20.0,
+            },
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        return httpx.Response(
+            200,
+            json={"page": page, "total_pages": 2, "total_results": 4, "results": pages[page]},
+        )
+
+    route = respx.get(f"{BASE}/discover/movie").mock(side_effect=handler)
+    target = _collection(client, "netflix-movie")
+    response = client.post(f"/api/collections/{target['id']}/acquire", headers=admin)
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["status"] == "SUCCEEDED"
+
+    detail = client.get(f"/api/collections/{target['id']}").json()
+    snapshot = detail["latest_snapshot"]
+    assert snapshot["is_valid"] is True
+    assert snapshot["quality"] == "CLEAN"
+    assert snapshot["duplicate_count"] == 0
+    assert snapshot["items_count"] == 3
+    assert detail["last_valid_snapshot_id"] == snapshot["id"]
+    # La paginazione usa un ordinamento stabile; la popolarità ordina solo l'uscita.
+    assert route.calls[0].request.url.params["sort_by"] == "title.asc"
+
+    items = client.get(f"/api/snapshots/{snapshot['id']}/items").json()
+    assert [item["tmdb_id"] for item in items["items"]] == [603, 604, 605]
+
+
+@respx.mock
 def test_healthcheck_uses_connector_and_updates_source(client, admin, seeded, app_settings) -> None:
     _set_tmdb_credential(app_settings)
     respx.get(f"{BASE}/configuration").mock(return_value=httpx.Response(200, json={"images": {}}))

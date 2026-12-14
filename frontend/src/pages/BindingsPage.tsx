@@ -38,6 +38,7 @@ import {
   IconSearch,
 } from "../components/ui/icons";
 import { useToast } from "../components/ui/toast";
+import { DiffSyncDrawer } from "../components/bindings/diff-sync-drawer";
 
 const SCHEDULE_OPTIONS: { value: ScheduleFrequency; label: string }[] = [
   { value: "MANUAL", label: "Manuale" },
@@ -71,11 +72,13 @@ function BindingCard({
   binding,
   onDryRun,
   onRun,
+  onPreview,
   runBusy,
 }: {
   binding: Binding;
   onDryRun: (binding: Binding) => void;
   onRun: (binding: Binding) => void;
+  onPreview: (binding: Binding) => void;
   runBusy: boolean;
 }) {
   const toast = useToast();
@@ -304,6 +307,14 @@ function BindingCard({
         <Button
           size="sm"
           variant="secondary"
+          onClick={() => onPreview(binding)}
+          data-testid={`binding-preview-${binding.id}`}
+        >
+          Anteprima &amp; Sync
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
           busy={runBusy}
           onClick={() => onDryRun(binding)}
           data-testid={`binding-dry-run-${binding.id}`}
@@ -329,6 +340,7 @@ export default function BindingsPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused">("all");
+  const [previewBinding, setPreviewBinding] = useState<Binding | null>(null);
 
   const onDryRun = async (binding: Binding) => {
     try {
@@ -454,6 +466,7 @@ export default function BindingsPage() {
                   binding={binding}
                   onDryRun={onDryRun}
                   onRun={onRun}
+                  onPreview={(target) => setPreviewBinding(target)}
                   runBusy={
                     startRun.isPending && startRun.variables?.bindingId === binding.id
                   }
@@ -463,6 +476,11 @@ export default function BindingsPage() {
           )}
         </>
       ) : null}
+      <DiffSyncDrawer
+        binding={previewBinding}
+        open={previewBinding !== null}
+        onClose={() => setPreviewBinding(null)}
+      />
     </>
   );
 }

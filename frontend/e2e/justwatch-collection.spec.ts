@@ -5,6 +5,7 @@ import {
   GENRES,
   JUSTWATCH_COLLECTION_ID,
   JUSTWATCH_EPISODE_EVENTS,
+  JUSTWATCH_GENRES,
   JUSTWATCH_ITEM,
   JUSTWATCH_PREVIEW_ID,
   JUSTWATCH_SNAPSHOT,
@@ -46,6 +47,8 @@ test("crea una collezione JustWatch CATALOG e ne verifica la preview source-only
     total: 2,
   });
   api.json("GET", "/api/genres", GENRES);
+  // Categorie della fonte: lette dall'endpoint, non da una copia locale.
+  api.json("GET", "/api/sources/justwatch/genres", JUSTWATCH_GENRES);
 
   // La lista si popola solo dopo la POST: il test verifica anche il refresh.
   let collections: Collection[] = [];
@@ -106,6 +109,11 @@ test("crea una collezione JustWatch CATALOG e ne verifica la preview source-only
   await expect(criteria).toContainText("JustWatch");
   await expect(criteria).toContainText(PROVIDER_APPLE_TV.name);
 
+  // Al posto degli anni: le categorie della fonte, con lo short name come valore.
+  await page.getByTestId("jw-genre-act").click();
+  await expect(page.getByTestId("jw-genre-act")).toHaveAttribute("aria-pressed", "true");
+  await expect(criteria).toContainText("Azione e Avventura");
+
   await page.locator("#collection-name").fill(CREATED_NAME);
   await page.locator("#collection-slug").fill(CREATED_SLUG);
   await page.getByTestId("collection-submit").click();
@@ -122,6 +130,7 @@ test("crea una collezione JustWatch CATALOG e ne verifica la preview source-only
     slug: CREATED_SLUG,
     monetization_type: "FLATRATE",
     genre_ids: [],
+    genres: ["act"],
     is_active: true,
   });
   const payload = creates[0].body as Record<string, unknown>;
@@ -347,6 +356,7 @@ test("il builder riconosce il tipo media del provider selezionato", async ({ pag
     total: 1,
   });
   api.json("GET", "/api/genres", GENRES);
+  api.json("GET", "/api/sources/justwatch/genres", JUSTWATCH_GENRES);
   api.on("GET", "/api/collections", () => ({
     body: { items: [], total: 0 },
   }));

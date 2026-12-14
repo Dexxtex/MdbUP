@@ -71,6 +71,8 @@ export interface CollectionBuilderInput {
   description: string;
   offerType: OfferType;
   genreIds: number[];
+  /** Categorie JustWatch (short name), solo per `sourceKey="justwatch"`. */
+  genres: string[];
   sourceCollectionId: string;
   sourceCollectionIds: string[];
   sharedSnapshotId: string;
@@ -92,7 +94,7 @@ function optionalNumber(value: string): number | undefined {
 }
 
 /**
- * Il payload cambia con la fonte: JustWatch usa `offer_types`, anni e kind
+ * Il payload cambia con la fonte: JustWatch usa `offer_types`, categorie e kind
  * propri, mentre i filtri TMDb/locali non vengono inviati. Tenere la
  * costruzione fuori dalla pagina rende verificabile il contratto via test.
  */
@@ -106,6 +108,18 @@ export function buildCollectionPayload(input: CollectionBuilderInput): Collectio
     description: input.description.trim() || undefined,
     is_active: input.isActive,
   };
+
+  if (input.sourceKey === "static") {
+    // Lista curata a mano: nessun provider, nessun filtro; gli item arrivano
+    // dalle API /collections/{id}/items.
+    return {
+      ...identity,
+      kind: "STATIC",
+      source_key: "static",
+      monetization_type: "FLATRATE",
+      genre_ids: [],
+    };
+  }
 
   if (input.sourceKey === "combined") {
     return {
@@ -130,8 +144,12 @@ export function buildCollectionPayload(input: CollectionBuilderInput): Collectio
       // derives the allowed types from the provider's measured profile.
       monetization_type: "FLATRATE",
       genre_ids: [],
-      year_from: optionalNumber(input.yearFrom),
-      year_to: optionalNumber(input.yearTo),
+      // Categorie della fonte, validate live dal backend: il valore è lo short
+      // name. Gli anni non fanno più parte del form JustWatch (restano ai
+      // filtri locali TMDb). Il connector le applica solo al catalogo.
+      ...(input.kind === "CATALOG" && input.genres.length > 0
+        ? { genres: input.genres }
+        : {}),
     };
   }
 

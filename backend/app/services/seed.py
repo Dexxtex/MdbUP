@@ -25,6 +25,7 @@ from app.db.models import (
 from app.db.session import session_scope
 from app.domain.enums import (
     COMBINED_SOURCE_KEY,
+    STATIC_SOURCE_KEY,
     CollectionKind,
     CollectionOrigin,
     DateBasis,
@@ -265,6 +266,31 @@ SOURCE_SEED: tuple[SourceSeed, ...] = (
             "requires_contract": False,
             "combined_local": True,
             "notes": "Unione/intersezione locale di snapshot JustWatch e TMDb.",
+        },
+    ),
+    # Local pseudo-source: a static collection is a hand-curated list; its
+    # items live in materialized snapshots and no external source is called.
+    SourceSeed(
+        key=STATIC_SOURCE_KEY,
+        name="Collezione statica",
+        type=SourceType.MANUAL_CSV,
+        base_url=None,
+        origin_default=CollectionOrigin.CUSTOM,
+        status=SourceStatus.OK,
+        capabilities={
+            "catalog": False,
+            "recently_added": False,
+            "upcoming": False,
+            "charts": False,
+            "ordering": True,
+            "added_dates": False,
+            "seasons_episodes": False,
+            "full_pagination": True,
+            "data_export": False,
+            "requires_credentials": False,
+            "requires_contract": False,
+            "static_manual": True,
+            "notes": "Lista curata a mano: nessuna acquisizione da fonte.",
         },
     ),
 )

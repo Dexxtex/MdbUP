@@ -56,20 +56,21 @@ test("l'anteprima senza snapshot valido spiega la causa invece di 'operazione in
   await api.install();
 
   await page.goto("/app/bindings/new");
+  // Step 1 — Collezione: provider, fonte, collezione (il tipo media segue).
   await page.locator("#providerId").selectOption(PROVIDER_NETFLIX.id);
-  await page.getByRole("button", { name: "Avanti" }).click();
-
   await page.locator("#sourceId").selectOption(SOURCE_COLLECTION_NETFLIX.source_id);
-  await page.getByRole("button", { name: "Avanti" }).click();
-
   await page.locator("#collectionId").selectOption(SOURCE_COLLECTION_NETFLIX.id);
   const card = page.locator("main");
   await expect(card.getByText("Snapshot valido per anteprima e sync: non disponibile")).toBeVisible();
   await expect(card.getByText(/Senza uno snapshot valido l’anteprima non parte/)).toBeVisible();
   await page.getByRole("button", { name: "Avanti" }).click();
 
-  // Step 4: il tipo media è già coerente con la collezione (MOVIE).
+  // Step 2 — Lista e regole: nuova lista MDBList, il resto ha già i default validi.
+  await page.locator('input[name="targetMode"][value="new"]').check();
+  await page.locator("#newListName").fill("MUBI film");
   await page.getByRole("button", { name: "Avanti" }).click();
+
+  // Step 3 — Anteprima e conferma.
   await page.getByRole("button", { name: "Calcola anteprima" }).click();
 
   const alert = page.getByRole("alert");

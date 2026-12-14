@@ -101,7 +101,7 @@ describe("bindingDraftSchema", () => {
   });
 
   it("espone i campi per tutti gli 8 step del wizard", () => {
-    expect(Object.keys(bindingStepFields)).toHaveLength(8);
+    expect(Object.keys(bindingStepFields)).toHaveLength(3);
   });
 });
 

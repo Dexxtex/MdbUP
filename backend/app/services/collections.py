@@ -21,7 +21,7 @@ class CollectionSummary:
     id: uuid.UUID
     slug: str
     name: str
-    provider_id: uuid.UUID
+    provider_id: uuid.UUID | None
     provider_slug: str | None
     provider_name: str | None
     source_id: uuid.UUID
@@ -58,6 +58,8 @@ def source_label(source: Source | None, kind: str) -> str | None:
         return None
     if source.key == "combined":
         return "Combinata locale (JustWatch + TMDb)"
+    if source.key == "static":
+        return "Collezione statica (curata a mano)"
     if source.key == "justwatch":
         if kind == "CHART":
             return "Classifica JustWatch"
@@ -139,7 +141,7 @@ def _summary(
 ) -> CollectionSummary:
     latest_snapshot = latest.get(row.id)
     valid_snapshot = valid.get(row.id)
-    provider = providers.get(row.provider_id)
+    provider = providers.get(row.provider_id) if row.provider_id is not None else None
     filters = dict(row.filters or {})
     raw_provider_ids = filters.get("provider_ids") or []
     provider_ids: list[uuid.UUID] = []
@@ -148,7 +150,7 @@ def _summary(
             provider_ids.append(uuid.UUID(str(raw)))
         except ValueError:
             continue
-    if not provider_ids:
+    if not provider_ids and row.provider_id is not None:
         provider_ids = [row.provider_id]
     provider_names = [
         providers[provider_id].name for provider_id in provider_ids if provider_id in providers

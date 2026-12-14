@@ -35,6 +35,9 @@ class CollectionKind(StrEnum):
     UPCOMING = "UPCOMING"
     CHART = "CHART"
     CUSTOM_FILTER = "CUSTOM_FILTER"
+    # Curated by hand: items are added/removed/reordered by the operator and
+    # each change materializes a valid snapshot (no source acquisition).
+    STATIC = "STATIC"
 
 
 class CollectionOrigin(StrEnum):
@@ -51,6 +54,8 @@ class CombineMode(StrEnum):
 # Local collection derived from valid snapshots of JustWatch and TMDb.
 COMBINED_SOURCE_KEY = "combined"
 COMBINED_DERIVATION = "COMBINED_LOCAL"
+STATIC_SOURCE_KEY = "static"
+STATIC_DERIVATION = "STATIC_MANUAL"
 
 
 class DateBasis(StrEnum):

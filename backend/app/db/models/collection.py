@@ -70,7 +70,8 @@ class Collection(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     slug: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("source.id"), nullable=False)
-    provider_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("provider.id"), nullable=False)
+    # NULL only for STATIC collections: a curated list has no provider.
+    provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("provider.id"), nullable=True)
     country_code: Mapped[str] = mapped_column(String(2), nullable=False, default="IT")
     media_type: Mapped[str] = mapped_column(String(8), nullable=False)
     kind: Mapped[str] = mapped_column(String(24), nullable=False)

@@ -44,9 +44,48 @@ query Packages($country: Country!, $platform: Platform!) {
 }
 """
 
+QUERY_SEARCH_TITLES = """
+query SearchTitles(
+    $country: Country!
+    $language: Language!
+    $first: Int!
+    $searchQuery: String
+    $location: String!
+) {
+  searchTitles(
+    country: $country
+    language: $language
+    first: $first
+    filter: {searchQuery: $searchQuery, includeTitlesWithoutUrl: true}
+    source: $location
+  ) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        objectType
+        content(country: $country, language: $language) {
+          title
+          originalReleaseYear
+          fullPath
+          posterUrl
+          externalIds { imdbId tmdbId }
+        }
+      }
+    }
+  }
+}
+"""
+
 QUERY_GENRES = """
 query Genres($language: Language!) {
-  genres { shortName technicalName slug(language: $language) }
+  genres {
+    shortName
+    technicalName
+    slug(language: $language)
+    translation(language: $language)
+  }
 }
 """
 

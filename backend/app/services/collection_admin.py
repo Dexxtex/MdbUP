@@ -22,6 +22,8 @@ from app.domain.commands import CollectionCreateIn, CollectionUpdateIn
 from app.domain.enums import (
     COMBINED_DERIVATION,
     COMBINED_SOURCE_KEY,
+    STATIC_DERIVATION,
+    STATIC_SOURCE_KEY,
     AuditActorType,
     CollectionKind,
     CollectionOrigin,
@@ -40,6 +42,8 @@ from app.repositories import snapshots as snapshots_repo
 from app.repositories import sources as sources_repo
 from app.services import collection_cleanup
 from app.services import collections as collections_service
+from app.services import justwatch_genres as justwatch_genres_service
+from app.services import static_collections as static_collections_service
 from app.services.collections import CollectionSummary
 
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -447,10 +451,26 @@ def create_collection(
             code="COLLECTION_EXISTS",
             details={"slug": payload.slug},
         )
+    if payload.genres and payload.source_key != JUSTWATCH_SOURCE_KEY:
+        # Prima dei rami combined/TMDb: nessuna fonte deve accettare in silenzio
+        # categorie che poi non applica.
+        raise ValidationError(
+            "Le categorie JustWatch valgono solo per source_key=justwatch.",
+            code="GENRES_UNSUPPORTED",
+            details={"source_key": payload.source_key},
+        )
+    if payload.kind == CollectionKind.STATIC.value and payload.source_key != STATIC_SOURCE_KEY:
+        raise ValidationError(
+            "Una collezione STATIC richiede source_key=static.",
+            code="STATIC_SOURCE_REQUIRED",
+            details={"source_key": payload.source_key},
+        )
+    if payload.source_key == STATIC_SOURCE_KEY:
+        return _create_static_collection(db, payload, actor_user_id=actor_user_id)
     if payload.source_key == COMBINED_SOURCE_KEY:
         return _create_combined_collection(db, payload, actor_user_id=actor_user_id)
     if payload.source_key == JUSTWATCH_SOURCE_KEY:
-        return _create_justwatch_collection(db, payload, actor_user_id=actor_user_id)
+        return _create_justwatch_collection(db, settings, payload, actor_user_id=actor_user_id)
     if payload.kind not in _TMDB_KINDS:
         raise ValidationError(
             "TMDb non supporta questo tipo di collezione: usare source_key=justwatch.",
@@ -466,6 +486,11 @@ def create_collection(
             db, payload.source_collection_ids, media_type=payload.media_type
         )
         provider_id = payload.provider_id or sources[0].provider_id
+        if provider_id is None:
+            raise ValidationError(
+                "Le collezioni sorgente non hanno un provider principale.",
+                code="LOCAL_FILTER_PROVIDER_MISMATCH",
+            )
         provider = providers_repo.get_provider(db, provider_id)
         if provider is None:
             raise NotFoundError("Provider non trovato.", details={"provider_id": str(provider_id)})
@@ -666,10 +691,20 @@ def update_collection(
     existing_filters = collection.filters or {}
     current_source = sources_repo.get_source(db, collection.source_id)
 
+    if payload.genres and (current_source is None or current_source.key != JUSTWATCH_SOURCE_KEY):
+        raise ValidationError(
+            "Le categorie JustWatch valgono solo per una collezione JustWatch.",
+            code="GENRES_UNSUPPORTED",
+            details={"source_key": current_source.key if current_source else None},
+        )
+    if current_source is not None and current_source.key == STATIC_SOURCE_KEY:
+        return _update_static_collection(db, collection, payload, actor_user_id=actor_user_id)
     if current_source is not None and current_source.key == COMBINED_SOURCE_KEY:
         return _update_combined_collection(db, collection, payload, actor_user_id=actor_user_id)
     if current_source is not None and current_source.key == JUSTWATCH_SOURCE_KEY:
-        return _update_justwatch_collection(db, collection, payload, actor_user_id=actor_user_id)
+        return _update_justwatch_collection(
+            db, settings, collection, payload, actor_user_id=actor_user_id
+        )
     if payload.source_key is not None and payload.source_key != TMDB_SOURCE_KEY:
         raise ValidationError(
             "La fonte di una collezione esistente non può essere cambiata.",
@@ -807,6 +842,12 @@ def update_collection(
         shared_snapshot_collection_id = uuid.UUID(
             str(existing_filters["shared_snapshot_collection_id"])
         )
+    provider_id = collection.provider_id
+    if provider_id is None:
+        raise ValidationError(
+            "La collezione non ha un provider: aggiornamento non applicabile.",
+            code="PROVIDER_REQUIRED",
+        )
     if kind == CollectionKind.RECENTLY_ADDED.value:
         if monetization_type != OfferType.FLATRATE.value:
             raise ValidationError(
@@ -821,19 +862,17 @@ def update_collection(
         _validate_source_collection(
             db,
             source_collection_id,
-            provider_id=collection.provider_id,
+            provider_id=provider_id,
             media_type=media_type,
         )
     if shared_snapshot_collection_id is not None:
         _validate_source_collection(
             db,
             shared_snapshot_collection_id,
-            provider_id=collection.provider_id,
+            provider_id=provider_id,
             media_type=media_type,
         )
-    provider_external_id, mapping_verified = _provider_external_id(
-        db, collection.provider_id, media_type
-    )
+    provider_external_id, mapping_verified = _provider_external_id(db, provider_id, media_type)
     collection.name = payload.name or collection.name
     collection.description = (
         payload.description if payload.description is not None else collection.description
@@ -907,6 +946,11 @@ def _create_combined_collection(
         db, payload.source_collection_ids, media_type=payload.media_type
     )
     provider_id = payload.provider_id or sources[0].provider_id
+    if provider_id is None:
+        raise ValidationError(
+            "Le collezioni sorgente non hanno un provider principale.",
+            code="COMBINED_LOCAL_PROVIDER_MISMATCH",
+        )
     provider = providers_repo.get_provider(db, provider_id)
     if provider is None:
         raise NotFoundError("Provider non trovato.", details={"provider_id": str(provider_id)})
@@ -1109,8 +1153,116 @@ def _update_combined_collection(
     return collections_service.get_collection(db, collection.id)
 
 
+def _create_static_collection(
+    db: Session,
+    payload: CollectionCreateIn,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> CollectionSummary:
+    """A hand-curated list: no provider, no source call, items added later."""
+    if payload.kind != CollectionKind.STATIC.value:
+        raise ValidationError(
+            "Una collezione con source_key=static deve essere di tipo STATIC.",
+            code="STATIC_KIND_REQUIRED",
+            details={"kind": payload.kind},
+        )
+    if payload.provider_id is not None:
+        raise ValidationError(
+            "Una collezione statica non ha un provider: rimuovi provider_id.",
+            code="STATIC_NO_PROVIDER",
+        )
+    if payload.genre_ids or payload.exclude_genre_ids or payload.genres:
+        raise ValidationError(
+            "I filtri per genere non si applicano a una collezione statica.",
+            code="STATIC_FILTERS_UNSUPPORTED",
+        )
+    source = static_collections_service.ensure_static_source(db)
+    collection = collections_repo.upsert_collection(
+        db,
+        slug=payload.slug,
+        source_id=source.id,
+        provider_id=None,
+        country_code="IT",
+        media_type=payload.media_type,
+        kind=CollectionKind.STATIC.value,
+        origin=CollectionOrigin.CUSTOM.value,
+        date_basis=DateBasis.UNKNOWN.value,
+        name=payload.name,
+        description=payload.description or "Collezione statica curata a mano.",
+        source_collection_key=None,
+        source_url=None,
+        offer_types=[],
+        filters={"derivation": STATIC_DERIVATION},
+        quality_flags={"static": True},
+        sort_mode="CUSTOM",
+        is_active=payload.is_active,
+    )
+    audit.record(
+        db,
+        action="collection_created",
+        entity_type="collection",
+        entity_id=str(collection.id),
+        actor_user_id=actor_user_id,
+        actor_type=AuditActorType.USER if actor_user_id else AuditActorType.SYSTEM,
+        after={
+            "slug": collection.slug,
+            "kind": collection.kind,
+            "source_key": STATIC_SOURCE_KEY,
+            "media_type": collection.media_type,
+        },
+    )
+    db.commit()
+    return collections_service.get_collection(db, collection.id)
+
+
+def _update_static_collection(
+    db: Session,
+    collection: Collection,
+    payload: CollectionUpdateIn,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> CollectionSummary:
+    """A static collection keeps its kind: only identity and active flag change."""
+    if payload.source_key is not None and payload.source_key != STATIC_SOURCE_KEY:
+        raise ValidationError(
+            "La fonte di una collezione esistente non può essere cambiata.",
+            code="SOURCE_KEY_IMMUTABLE",
+            details={"source_key": STATIC_SOURCE_KEY},
+        )
+    if payload.kind is not None and payload.kind != CollectionKind.STATIC.value:
+        raise ValidationError(
+            "Una collezione statica non può cambiare tipo.",
+            code="STATIC_KIND_IMMUTABLE",
+            details={"kind": payload.kind},
+        )
+    if payload.genres or payload.genre_ids or payload.exclude_genre_ids:
+        raise ValidationError(
+            "I filtri per genere non si applicano a una collezione statica.",
+            code="STATIC_FILTERS_UNSUPPORTED",
+        )
+    if payload.name is not None:
+        collection.name = payload.name
+    if payload.description is not None:
+        collection.description = payload.description
+    if payload.is_active is not None:
+        collection.is_active = payload.is_active
+    db.flush()
+    audit.record(
+        db,
+        action="collection_updated",
+        entity_type="collection",
+        entity_id=str(collection.id),
+        actor_user_id=actor_user_id,
+        actor_type=AuditActorType.USER if actor_user_id else AuditActorType.SYSTEM,
+        after={"slug": collection.slug, "kind": collection.kind, "source_key": STATIC_SOURCE_KEY},
+    )
+    db.commit()
+    return collections_service.get_collection(db, collection.id)
+
+
 def _create_justwatch_collection(
     db: Session,
+    settings: Settings,
     payload: CollectionCreateIn,
     *,
     actor_user_id: uuid.UUID | None = None,
@@ -1124,8 +1276,16 @@ def _create_justwatch_collection(
         )
     if payload.genre_ids or payload.exclude_genre_ids:
         raise ValidationError(
-            "JustWatch usa generi propri (slug), non gli id TMDb: filtro generi non applicato.",
+            "JustWatch usa categorie proprie (short name), non gli id TMDb.",
             code="JUSTWATCH_GENRES_UNSUPPORTED",
+        )
+    if payload.genres and payload.kind != CollectionKind.CATALOG.value:
+        # Il connector applica le categorie solo al catalogo: newTitles e le
+        # classifiche non accettono il filtro, quindi non lo si registra.
+        raise ValidationError(
+            "Le categorie JustWatch si applicano solo alle collezioni di catalogo.",
+            code="JUSTWATCH_GENRES_REQUIRE_CATALOG",
+            details={"kind": payload.kind},
         )
     if payload.provider_id is None:
         raise ValidationError(
@@ -1142,6 +1302,9 @@ def _create_justwatch_collection(
         raise ValidationError("Fonte JustWatch non trovata.", code="SOURCE_MISSING")
     mapping = _justwatch_mapping(db, provider.id)
     offer_types = _justwatch_offer_types(payload.offer_types, mapping)
+    # La lista delle categorie arriva dall'endpoint, non da una copia locale: un
+    # valore sconosciuto è un errore esplicito, non un filtro ignorato.
+    genres = justwatch_genres_service.canonical_genres(settings, payload.genres)
     collection = collections_repo.upsert_collection(
         db,
         slug=payload.slug,
@@ -1163,6 +1326,7 @@ def _create_justwatch_collection(
             offer_types=offer_types,
             year_from=payload.year_from,
             year_to=payload.year_to,
+            genres=genres,
         ),
         quality_flags=_justwatch_quality_flags(payload.kind, bool(mapping.is_verified)),
         sort_mode="SOURCE_ORDER",
@@ -1189,6 +1353,7 @@ def _create_justwatch_collection(
 
 def _update_justwatch_collection(
     db: Session,
+    settings: Settings,
     collection: Collection,
     payload: CollectionUpdateIn,
     *,
@@ -1203,8 +1368,12 @@ def _update_justwatch_collection(
         )
     if payload.genre_ids or payload.exclude_genre_ids:
         raise ValidationError(
-            "JustWatch usa generi propri (slug), non gli id TMDb: filtro generi non applicato.",
+            "JustWatch usa categorie proprie (short name), non gli id TMDb.",
             code="JUSTWATCH_GENRES_UNSUPPORTED",
+        )
+    if collection.provider_id is None:
+        raise ValidationError(
+            "La collezione JustWatch non ha un provider.", code="PROVIDER_REQUIRED"
         )
     mapping = _justwatch_mapping(db, collection.provider_id)
     kind = payload.kind or collection.kind
@@ -1224,6 +1393,20 @@ def _update_justwatch_collection(
         else [str(value) for value in (collection.offer_types or [])]
     )
     offer_types = _justwatch_offer_types(requested_offers, mapping)
+    if payload.genres is not None:
+        if kind != CollectionKind.CATALOG.value:
+            raise ValidationError(
+                "Le categorie JustWatch si applicano solo alle collezioni di catalogo.",
+                code="JUSTWATCH_GENRES_REQUIRE_CATALOG",
+                details={"kind": kind},
+            )
+        genres = justwatch_genres_service.canonical_genres(settings, payload.genres)
+    else:
+        genres = [str(value) for value in (existing_filters.get("genres") or [])]
+    if kind != CollectionKind.CATALOG.value:
+        # Il connector ignora le categorie su novità e classifiche: non si tiene
+        # registrato un filtro che non viene applicato.
+        genres = []
     year_from = (
         payload.year_from if payload.year_from is not None else existing_filters.get("year_from")
     )
@@ -1242,6 +1425,7 @@ def _update_justwatch_collection(
         offer_types=offer_types,
         year_from=year_from,
         year_to=year_to,
+        genres=genres,
     )
     collection.quality_flags = _justwatch_quality_flags(kind, bool(mapping.is_verified))
     collection.sort_mode = "SOURCE_ORDER"
@@ -1346,6 +1530,12 @@ def enqueue_collection_acquisition(
     if source is None:
         raise SourceUnavailableError(
             "Fonte della collezione non trovata.",
+            details={"collection_id": str(collection_id)},
+        )
+    if source.key == STATIC_SOURCE_KEY:
+        raise ValidationError(
+            "Una collezione statica non si acquisisce da una fonte: aggiungi o rimuovi titoli.",
+            code="STATIC_NOT_ACQUIRABLE",
             details={"collection_id": str(collection_id)},
         )
     if source.key != COMBINED_SOURCE_KEY:

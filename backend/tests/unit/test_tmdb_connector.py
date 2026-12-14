@@ -7,7 +7,12 @@ import pytest
 import respx
 
 from app.connectors.base import RawItem, SourceCollection, SourceProvider
-from app.connectors.tmdb.connector import MAX_DISCOVER_PAGES, TMDbConnector
+from app.connectors.tmdb.connector import (
+    MAX_DISCOVER_PAGES,
+    RANGE_SPLIT_ITEMS,
+    TMDbConnector,
+    _reachable_pages,
+)
 from app.domain.enums import (
     CollectionKind,
     CollectionOrigin,
@@ -16,13 +21,14 @@ from app.domain.enums import (
     ResolutionStatus,
 )
 from app.integrations.tmdb.client import TMDbClient, TMDbRateLimitError
+from app.integrations.tmdb.models import TMDbDiscoverPage
 from app.services import normalization
 
 BASE = "https://api.themoviedb.org/3"
 
 
-def _connector() -> TMDbConnector:
-    return TMDbConnector(TMDbClient("test-token", base_url=BASE))
+def _connector(max_year: int = 2030) -> TMDbConnector:
+    return TMDbConnector(TMDbClient("test-token", base_url=BASE), max_year=max_year)
 
 
 def _collection(media_type: MediaType = MediaType.MOVIE) -> SourceCollection:
@@ -36,6 +42,26 @@ def _collection(media_type: MediaType = MediaType.MOVIE) -> SourceCollection:
         date_basis=DateBasis.UNKNOWN,
         metadata={"provider_id": 8, "watch_region": "IT"},
     )
+
+
+def _payload(page: int, total_pages: int, total_results: int, results: list[dict]):
+    return {
+        "page": page,
+        "total_pages": total_pages,
+        "total_results": total_results,
+        "results": results,
+    }
+
+
+def _movie(tmdb_id: int, title: str, popularity: float, **extra: object) -> dict:
+    return {
+        "id": tmdb_id,
+        "title": title,
+        "original_title": title,
+        "release_date": "2020-05-01",
+        "popularity": popularity,
+        **extra,
+    }
 
 
 def test_capabilities_are_aggregator_and_credentialed() -> None:
@@ -98,25 +124,9 @@ def test_normalize_item_without_ids_is_unresolved() -> None:
 
 
 @respx.mock
-def test_fetch_collection_page_maps_discover_payload() -> None:
+def test_fetch_collection_page_maps_discover_payload_with_a_stable_sort() -> None:
     route = respx.get(f"{BASE}/discover/movie").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "page": 1,
-                "total_pages": 3,
-                "total_results": 45,
-                "results": [
-                    {
-                        "id": 101,
-                        "title": "Film A",
-                        "original_title": "Film A",
-                        "release_date": "2020-05-01",
-                        "popularity": 12.5,
-                    }
-                ],
-            },
-        )
+        return_value=httpx.Response(200, json=_payload(1, 1, 1, [_movie(101, "Film A", 12.5)]))
     )
     connector = _connector()
     page = connector.fetch_collection_page(_collection(), None, 20)
@@ -125,10 +135,13 @@ def test_fetch_collection_page_maps_discover_payload() -> None:
     assert params["watch_region"] == "IT"
     assert params["with_watch_providers"] == "8"
     assert params["with_watch_monetization_types"] == "flatrate"
-    assert params["sort_by"] == "popularity.desc"
-    assert page.total_pages == 3
-    assert page.next_cursor == "2"
-    assert page.total_items == 45
+    # La paginazione non usa l'ordinamento per popolarità (instabile): il sort
+    # configurato viene applicato dopo, in locale.
+    assert params["sort_by"] == "title.asc"
+    assert "primary_release_date.gte" not in params
+    assert page.total_pages == 1
+    assert page.next_cursor is None
+    assert page.total_items == 1
     assert len(page.items) == 1
     raw = page.items[0]
     assert raw.tmdb_id == 101
@@ -139,12 +152,32 @@ def test_fetch_collection_page_maps_discover_payload() -> None:
 
 
 @respx.mock
+def test_pages_are_deduplicated_and_ordered_by_configured_popularity() -> None:
+    """Pagine che ripetono un titolo: lo snapshot non eredita i duplicati."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        if page == 1:
+            return httpx.Response(
+                200, json=_payload(1, 2, 3, [_movie(1, "Basso", 1.0), _movie(2, "Alto", 9.0)])
+            )
+        return httpx.Response(
+            200, json=_payload(2, 2, 3, [_movie(2, "Alto", 9.0), _movie(3, "Medio", 5.0)])
+        )
+
+    respx.get(f"{BASE}/discover/movie").mock(side_effect=handler)
+    connector = _connector()
+    page = connector.fetch_collection_page(_collection(), None, 20)
+    assert [item.tmdb_id for item in page.items] == [2, 3, 1], "popolarità desc, duplicati via"
+    assert page.total_items == 3
+    assert page.total_pages == 1
+    connector.close()
+
+
+@respx.mock
 def test_fetch_collection_page_passes_genre_filter() -> None:
     route = respx.get(f"{BASE}/discover/movie").mock(
-        return_value=httpx.Response(
-            200,
-            json={"page": 1, "total_pages": 1, "total_results": 0, "results": []},
-        )
+        return_value=httpx.Response(200, json=_payload(1, 1, 0, []))
     )
     collection = _collection()
     collection.metadata["filters"] = {"with_genres": "28,12"}
@@ -156,23 +189,146 @@ def test_fetch_collection_page_passes_genre_filter() -> None:
 
 
 @respx.mock
-def test_fetch_collection_page_caps_discover_at_500_pages() -> None:
-    respx.get(f"{BASE}/discover/tv").mock(
+def test_large_catalogue_is_split_into_year_ranges() -> None:
+    """Sopra la soglia si cammina per anni di uscita: range disgiunti, niente duplicati."""
+    calls: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        calls.append(params)
+        page = int(params["page"])
+        low = params.get("primary_release_date.gte")
+        high = params.get("primary_release_date.lte")
+        if low is None:
+            # Sonda senza data: il catalogo è grande, si parte con la partizione.
+            return httpx.Response(200, json=_payload(1, 250, 1000, []))
+        if (low, high) == ("1870-01-01", "2030-12-31"):
+            return httpx.Response(200, json=_payload(1, 50, 1000, []))
+        if (low, high) == ("1870-01-01", "1950-12-31"):
+            return httpx.Response(
+                200,
+                json=_payload(
+                    1, 1, 2, [_movie(11, "Vecchio 1", 1.0), _movie(12, "Vecchio 2", 2.0)]
+                ),
+            )
+        if (low, high) == ("1951-01-01", "2030-12-31"):
+            if page == 1:
+                return httpx.Response(200, json=_payload(1, 2, 200, [_movie(21, "Recente 1", 3.0)]))
+            return httpx.Response(200, json=_payload(2, 2, 200, [_movie(22, "Recente 2", 4.0)]))
+        raise AssertionError(f"range inatteso: {low}..{high}")
+
+    respx.get(f"{BASE}/discover/movie").mock(side_effect=handler)
+    connector = _connector(max_year=2030)
+    page = connector.fetch_collection_page(_collection(), None, 20)
+    assert {item.tmdb_id for item in page.items} == {11, 12, 21, 22}
+    assert [item.tmdb_id for item in page.items] == [22, 21, 12, 11], "popolarità desc"
+    assert page.total_items == 4
+    assert all(params["sort_by"] == "title.asc" for params in calls)
+    # Ogni foglia chiede solo il proprio intervallo di anni.
+    ranges = {
+        (params.get("primary_release_date.gte"), params.get("primary_release_date.lte"))
+        for params in calls
+    }
+    assert ("1870-01-01", "1950-12-31") in ranges
+    assert ("1951-01-01", "2030-12-31") in ranges
+    connector.close()
+
+
+@respx.mock
+def test_fetch_collection_page_passes_genre_filter_and_split_threshold() -> None:
+    """Sotto soglia (400) si resta in una sola query senza filtro data."""
+    route = respx.get(f"{BASE}/discover/movie").mock(
+        return_value=httpx.Response(200, json=_payload(1, 1, RANGE_SPLIT_ITEMS, []))
+    )
+    connector = _connector(max_year=2030)
+    connector.fetch_collection_page(_collection(), None, 20)
+    params = route.calls.last.request.url.params
+    assert "primary_release_date.gte" not in params
+    assert params["sort_by"] == "title.asc"
+    connector.close()
+
+
+@respx.mock
+def test_tv_uses_name_sort_and_first_air_date_ranges() -> None:
+    calls: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        calls.append(params)
+        low = params.get("first_air_date.gte")
+        high = params.get("first_air_date.lte")
+        if low is None:
+            return httpx.Response(200, json=_payload(1, 60, 1000, []))
+        if (low, high) == ("1870-01-01", "2030-12-31"):
+            return httpx.Response(200, json=_payload(1, 50, 1000, []))
+        show_id = 7 if low == "1870-01-01" else 8
+        return httpx.Response(
+            200,
+            json=_payload(
+                1,
+                1,
+                1,
+                [
+                    {
+                        "id": show_id,
+                        "name": f"Serie {show_id}",
+                        "first_air_date": "2019-01-01",
+                        "popularity": float(show_id),
+                    }
+                ],
+            ),
+        )
+
+    respx.get(f"{BASE}/discover/tv").mock(side_effect=handler)
+    connector = _connector(max_year=2030)
+    page = connector.fetch_collection_page(_collection(MediaType.SHOW), None, 20)
+    assert [item.tmdb_id for item in page.items] == [8, 7]
+    assert page.items[0].media_type is MediaType.SHOW
+    assert all(params["sort_by"] == "name.asc" for params in calls)
+    ranges = {
+        (params.get("first_air_date.gte"), params.get("first_air_date.lte")) for params in calls
+    }
+    assert ("1870-01-01", "1950-12-31") in ranges
+    assert ("1951-01-01", "2030-12-31") in ranges
+    connector.close()
+
+
+@respx.mock
+def test_configured_sort_is_applied_locally_not_by_the_fetch() -> None:
+    route = respx.get(f"{BASE}/discover/tv").mock(
         return_value=httpx.Response(
             200,
             json={
-                "page": 500,
-                "total_pages": 900,
-                "total_results": 18000,
-                "results": [{"id": 7, "name": "Serie", "first_air_date": "2019-01-01"}],
+                "page": 1,
+                "total_pages": 1,
+                "total_results": 2,
+                "results": [
+                    {
+                        "id": 1,
+                        "name": "A",
+                        "first_air_date": "2020-01-01",
+                        "popularity": 9.0,
+                        "vote_count": 5,
+                    },
+                    {
+                        "id": 2,
+                        "name": "B",
+                        "first_air_date": "2020-01-01",
+                        "popularity": 1.0,
+                        "vote_count": 50,
+                    },
+                ],
             },
         )
     )
+    collection = _collection(MediaType.SHOW)
+    collection.metadata["filters"] = {"sort_by": "vote_count.desc"}
     connector = _connector()
-    page = connector.fetch_collection_page(_collection(MediaType.SHOW), "500", 20)
-    assert page.total_pages == MAX_DISCOVER_PAGES
-    assert page.next_cursor is None
-    assert page.items[0].media_type is MediaType.SHOW
+    page = connector.fetch_collection_page(collection, None, 20)
+    assert route.calls.last.request.url.params["sort_by"] == "name.asc"
+    assert [item.tmdb_id for item in page.items] == [2, 1], (
+        "ordina per vote_count, non per popolarità"
+    )
     connector.close()
 
 
@@ -241,19 +397,12 @@ def test_fetch_collection_page_preserves_genre_ids_for_shared_snapshots() -> Non
     respx.get(f"{BASE}/discover/movie").mock(
         return_value=httpx.Response(
             200,
-            json={
-                "page": 1,
-                "total_pages": 1,
-                "total_results": 1,
-                "results": [
-                    {
-                        "id": 603,
-                        "title": "Matrix",
-                        "release_date": "1999-03-31",
-                        "genre_ids": [28, 878],
-                    }
-                ],
-            },
+            json=_payload(
+                1,
+                1,
+                1,
+                [_movie(603, "Matrix", 10.0, genre_ids=[28, 878], release_date="1999-03-31")],
+            ),
         )
     )
     connector = _connector()
@@ -262,17 +411,32 @@ def test_fetch_collection_page_preserves_genre_ids_for_shared_snapshots() -> Non
     connector.close()
 
 
+def test_reachable_pages_never_cross_the_discover_cap() -> None:
+    page = TMDbDiscoverPage(page=1, total_pages=900, total_results=18000, items=())
+    assert _reachable_pages(page) == MAX_DISCOVER_PAGES
+    small = TMDbDiscoverPage(page=1, total_pages=3, total_results=45, items=())
+    assert _reachable_pages(small) == 3
+
+
 @respx.mock
-def test_fetch_collection_page_uses_configured_sort() -> None:
-    route = respx.get(f"{BASE}/discover/tv").mock(
-        return_value=httpx.Response(
+def test_cursor_is_an_item_offset_over_the_plan() -> None:
+    respx.get(f"{BASE}/discover/movie").mock(
+        side_effect=lambda request: httpx.Response(
             200,
-            json={"page": 1, "total_pages": 1, "total_results": 0, "results": []},
+            json=_payload(
+                1,
+                1,
+                3,
+                [_movie(1, "A", 1.0), _movie(2, "B", 2.0), _movie(3, "C", 3.0)],
+            ),
         )
     )
-    collection = _collection(MediaType.SHOW)
-    collection.metadata["filters"] = {"sort_by": "vote_count.desc"}
     connector = _connector()
-    connector.fetch_collection_page(collection, None, 20)
-    assert route.calls.last.request.url.params["sort_by"] == "vote_count.desc"
+    first = connector.fetch_collection_page(_collection(), None, 2)
+    assert [item.tmdb_id for item in first.items] == [3, 2]
+    assert first.next_cursor == "2"
+    assert first.total_pages == 2
+    second = connector.fetch_collection_page(_collection(), first.next_cursor, 2)
+    assert [item.tmdb_id for item in second.items] == [1]
+    assert second.next_cursor is None
     connector.close()

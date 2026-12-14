@@ -242,6 +242,7 @@ class TMDbClient:
         page: int,
         genre_ids: Sequence[int] | None = None,
         sort_by: str = "popularity.desc",
+        year_range: tuple[int, int] | None = None,
     ) -> TMDbDiscoverPage:
         segment = "movie" if media_type is MediaType.MOVIE else "tv"
         params: dict[str, Any] = {
@@ -254,43 +255,28 @@ class TMDbClient:
         }
         if genre_ids:
             params["with_genres"] = ",".join(str(genre_id) for genre_id in genre_ids)
+        if year_range is not None:
+            # Movie dates are ``primary_release_date``, show dates ``first_air_date``:
+            # the wrong field name silently returns an unfiltered list.
+            prefix = "primary_release_date" if media_type is MediaType.MOVIE else "first_air_date"
+            params[f"{prefix}.gte"] = f"{int(year_range[0])}-01-01"
+            params[f"{prefix}.lte"] = f"{int(year_range[1])}-12-31"
         payload = self._get(f"/discover/{segment}", params)
-        results = payload.get("results") or []
-        items: list[TMDbDiscoverItem] = []
-        for entry in results:
-            tmdb_id = entry.get("id")
-            if not isinstance(tmdb_id, int):
-                continue
-            if media_type is MediaType.MOVIE:
-                title = entry.get("title") or entry.get("original_title") or ""
-                original_title = entry.get("original_title")
-                year = _parse_year(entry.get("release_date"))
-            else:
-                title = entry.get("name") or entry.get("original_name") or ""
-                original_title = entry.get("original_name")
-                year = _parse_year(entry.get("first_air_date"))
-            popularity = entry.get("popularity")
-            items.append(
-                TMDbDiscoverItem(
-                    tmdb_id=tmdb_id,
-                    media_type=media_type,
-                    title=str(title),
-                    original_title=original_title if isinstance(original_title, str) else None,
-                    release_year=year,
-                    popularity=float(popularity) if isinstance(popularity, (int, float)) else None,
-                    overview=entry.get("overview"),
-                    raw=entry,
-                )
-            )
-        total_pages = payload.get("total_pages")
-        total_results = payload.get("total_results")
-        return TMDbDiscoverPage(
-            page=int(payload.get("page") or page),
-            total_pages=int(total_pages) if isinstance(total_pages, int) else 0,
-            total_results=int(total_results) if isinstance(total_results, int) else 0,
-            items=tuple(items),
-            raw={"page": payload.get("page"), "total_pages": total_pages},
+        return _parse_title_page(media_type, payload, requested_page=page)
+
+    def search(self, media_type: MediaType, query: str, page: int = 1) -> TMDbDiscoverPage:
+        """Full-text title search (``/search/movie`` or ``/search/tv``)."""
+        segment = "movie" if media_type is MediaType.MOVIE else "tv"
+        payload = self._get(
+            f"/search/{segment}",
+            {
+                "query": query,
+                "language": DEFAULT_LANGUAGE,
+                "page": page,
+                "include_adult": "false",
+            },
         )
+        return _parse_title_page(media_type, payload, requested_page=page)
 
     def discover_movies(
         self,
@@ -299,8 +285,11 @@ class TMDbClient:
         page: int = 1,
         genre_ids: Sequence[int] | None = None,
         sort_by: str = "popularity.desc",
+        year_range: tuple[int, int] | None = None,
     ) -> TMDbDiscoverPage:
-        return self._discover(MediaType.MOVIE, provider_id, country, page, genre_ids, sort_by)
+        return self._discover(
+            MediaType.MOVIE, provider_id, country, page, genre_ids, sort_by, year_range
+        )
 
     def discover_tv(
         self,
@@ -309,8 +298,11 @@ class TMDbClient:
         page: int = 1,
         genre_ids: Sequence[int] | None = None,
         sort_by: str = "popularity.desc",
+        year_range: tuple[int, int] | None = None,
     ) -> TMDbDiscoverPage:
-        return self._discover(MediaType.SHOW, provider_id, country, page, genre_ids, sort_by)
+        return self._discover(
+            MediaType.SHOW, provider_id, country, page, genre_ids, sort_by, year_range
+        )
 
     def external_ids(self, media_type: MediaType, tmdb_id: int) -> TMDbExternalIds:
         segment = "movie" if media_type is MediaType.MOVIE else "tv"
@@ -362,3 +354,45 @@ class TMDbClient:
             if isinstance(tmdb_id, int):
                 return tmdb_id
         return None
+
+
+def _parse_title_page(
+    media_type: MediaType, payload: dict[str, Any], *, requested_page: int
+) -> TMDbDiscoverPage:
+    """Shared parser for discover and search results."""
+    results = payload.get("results") or []
+    items: list[TMDbDiscoverItem] = []
+    for entry in results:
+        tmdb_id = entry.get("id")
+        if not isinstance(tmdb_id, int):
+            continue
+        if media_type is MediaType.MOVIE:
+            title = entry.get("title") or entry.get("original_title") or ""
+            original_title = entry.get("original_title")
+            year = _parse_year(entry.get("release_date"))
+        else:
+            title = entry.get("name") or entry.get("original_name") or ""
+            original_title = entry.get("original_name")
+            year = _parse_year(entry.get("first_air_date"))
+        popularity = entry.get("popularity")
+        items.append(
+            TMDbDiscoverItem(
+                tmdb_id=tmdb_id,
+                media_type=media_type,
+                title=str(title),
+                original_title=original_title if isinstance(original_title, str) else None,
+                release_year=year,
+                popularity=float(popularity) if isinstance(popularity, (int, float)) else None,
+                overview=entry.get("overview"),
+                raw=entry,
+            )
+        )
+    total_pages = payload.get("total_pages")
+    total_results = payload.get("total_results")
+    return TMDbDiscoverPage(
+        page=int(payload.get("page") or requested_page),
+        total_pages=int(total_pages) if isinstance(total_pages, int) else 0,
+        total_results=int(total_results) if isinstance(total_results, int) else 0,
+        items=tuple(items),
+        raw={"page": payload.get("page"), "total_pages": total_pages},
+    )

@@ -995,7 +995,7 @@
         "tags": [
           "sources"
         ],
-        "summary": "Company TVDB (metadati, nessuna disponibilit\u00e0 per paese)",
+        "summary": "Company TVDB (metadati, nessuna disponibilità per paese)",
         "operationId": "list_tvdb_companies_api_sources_tvdb_companies_get",
         "parameters": [
           {
@@ -1017,6 +1017,196 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TVDbCompanyListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources/justwatch/genres": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Categorie JustWatch (lette dall'endpoint, non da una copia locale)",
+        "operationId": "list_justwatch_genres_api_sources_justwatch_genres_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JustWatchGenreListOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources/tmdb/search": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Cerca titoli su TMDb (film o serie) per aggiungerli a una collezione statica",
+        "operationId": "search_tmdb_titles_api_sources_tmdb_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "media_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MediaType",
+              "default": "MOVIE"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSearchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources/tvdb/search": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Cerca serie su TheTVDB (identificativi, nessuna disponibilità per paese)",
+        "operationId": "search_tvdb_series_api_sources_tvdb_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSearchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources/justwatch/search": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Cerca titoli su JustWatch (film e serie, senza credenziali)",
+        "operationId": "search_justwatch_titles_api_sources_justwatch_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "media_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Media Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSearchOut"
                 }
               }
             }
@@ -1657,6 +1847,204 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EpisodeEventListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}/items": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Elementi di una collezione statica (ordine corrente)",
+        "operationId": "list_static_items_api_collections__collection_id__items_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaticItemsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Aggiunge titoli a una collezione statica (dedup per identità)",
+        "operationId": "add_static_items_api_collections__collection_id__items_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaticItemsAddIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaticItemsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Rimuove titoli da una collezione statica",
+        "operationId": "remove_static_items_api_collections__collection_id__items_delete",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaticItemsRemoveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaticItemsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}/items/order": {
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Riordina una collezione statica (elenco completo degli id)",
+        "operationId": "reorder_static_items_api_collections__collection_id__items_order_put",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaticItemsOrderIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaticItemsOut"
                 }
               }
             }
@@ -3941,7 +4329,8 @@
             "enum": [
               "tmdb",
               "justwatch",
-              "combined"
+              "combined",
+              "static"
             ],
             "title": "Source Key",
             "default": "tmdb"
@@ -3953,7 +4342,8 @@
               "RECENTLY_ADDED",
               "CUSTOM_FILTER",
               "CHART",
-              "UPCOMING"
+              "UPCOMING",
+              "STATIC"
             ],
             "title": "Kind",
             "default": "CATALOG"
@@ -4003,6 +4393,14 @@
             "type": "array",
             "maxItems": 20,
             "title": "Exclude Genre Ids"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Genres"
           },
           "monetization_type": {
             "type": "string",
@@ -4171,7 +4569,8 @@
           "RECENTLY_ADDED",
           "UPCOMING",
           "CHART",
-          "CUSTOM_FILTER"
+          "CUSTOM_FILTER",
+          "STATIC"
         ],
         "title": "CollectionKind"
       },
@@ -4221,8 +4620,15 @@
             "title": "Name"
           },
           "provider_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Id"
           },
           "provider_slug": {
@@ -4388,7 +4794,6 @@
           "id",
           "slug",
           "name",
-          "provider_id",
           "source_id",
           "country_code",
           "media_type",
@@ -4423,7 +4828,8 @@
                 "enum": [
                   "tmdb",
                   "justwatch",
-                  "combined"
+                  "combined",
+                  "static"
                 ]
               },
               {
@@ -4441,7 +4847,8 @@
                   "RECENTLY_ADDED",
                   "CUSTOM_FILTER",
                   "CHART",
-                  "UPCOMING"
+                  "UPCOMING",
+                  "STATIC"
                 ]
               },
               {
@@ -4515,6 +4922,21 @@
               }
             ],
             "title": "Exclude Genre Ids"
+          },
+          "genres": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genres"
           },
           "monetization_type": {
             "anyOf": [
@@ -5182,6 +5604,68 @@
           "job_id"
         ],
         "title": "JobAcceptedOut"
+      },
+      "JustWatchGenreListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JustWatchGenreOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "JustWatchGenreListOut"
+      },
+      "JustWatchGenreOut": {
+        "properties": {
+          "short_name": {
+            "type": "string",
+            "title": "Short Name"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "technical_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technical Name"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "short_name",
+          "name"
+        ],
+        "title": "JustWatchGenreOut",
+        "description": "Categoria JustWatch: `short_name` è il valore che il filtro accetta."
       },
       "LoginRequest": {
         "properties": {
@@ -5854,6 +6338,11 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Sample"
+          },
+          "lists": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Lists"
           },
           "snapshot_id": {
             "anyOf": [
@@ -7135,6 +7624,28 @@
             ],
             "title": "Imdb Id"
           },
+          "tvdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tvdb Id"
+          },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Url"
+          },
           "title": {
             "anyOf": [
               {
@@ -7570,6 +8081,142 @@
         ],
         "title": "SourceOut"
       },
+      "SourceSearchItemOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          },
+          "imdb_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Id"
+          },
+          "tvdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tvdb Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "title"
+        ],
+        "title": "SourceSearchItemOut"
+      },
+      "SourceSearchOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSearchItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "media_type",
+          "query",
+          "total",
+          "items"
+        ],
+        "title": "SourceSearchOut"
+      },
       "StartRunIn": {
         "properties": {
           "dry_run": {
@@ -7604,6 +8251,212 @@
         },
         "type": "object",
         "title": "StartRunIn"
+      },
+      "StaticItemIn": {
+        "properties": {
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "MOVIE",
+              "SHOW"
+            ],
+            "title": "Media Type"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          },
+          "imdb_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Id"
+          },
+          "tvdb_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tvdb Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2100.0,
+                "minimum": 1870.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_type"
+        ],
+        "title": "StaticItemIn",
+        "description": "Un titolo da aggiungere a una collezione statica: serve almeno un ID."
+      },
+      "StaticItemsAddIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StaticItemIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "StaticItemsAddIn"
+      },
+      "StaticItemsOrderIn": {
+        "properties": {
+          "media_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "title": "Media Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "title": "StaticItemsOrderIn"
+      },
+      "StaticItemsOut": {
+        "properties": {
+          "collection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Collection Id"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "items_count": {
+            "type": "integer",
+            "title": "Items Count"
+          },
+          "added": {
+            "type": "integer",
+            "title": "Added",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "default": 0
+          },
+          "reordered": {
+            "type": "boolean",
+            "title": "Reordered",
+            "default": false
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotItemOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection_id",
+          "items_count"
+        ],
+        "title": "StaticItemsOut",
+        "description": "Stato di una collezione statica dopo una modifica degli item."
+      },
+      "StaticItemsRemoveIn": {
+        "properties": {
+          "media_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Media Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "title": "StaticItemsRemoveIn"
       },
       "StorageStatusOut": {
         "properties": {

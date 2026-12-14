@@ -231,6 +231,45 @@ class TVDbClient:
             )
         return rows
 
+    def search_series(self, query: str, *, limit: int = 20) -> list[TVDbCatalogItem]:
+        """TVDB series search by title.
+
+        TVDB declares no streaming availability: these rows are catalog
+        identifiers for a static collection, never proof of an Italian offer.
+        """
+        query = query.strip()
+        if len(query) < 2:
+            return []
+        self._ensure_token()
+        payload = self._request(
+            "GET",
+            "/search",
+            params={
+                "query": query,
+                "type": "series",
+                "limit": max(1, min(limit, 100)),
+            },
+        )
+        rows: dict[str, TVDbCatalogItem] = {}
+        for item in _data_items(payload):
+            raw_id = item.get("id") or item.get("objectID") or item.get("tvdb_id")
+            name = item.get("name") or item.get("title")
+            if raw_id is None or not name:
+                continue
+            item_id = str(raw_id).removeprefix("series-")
+            if item_id in rows:
+                continue
+            year = item.get("year")
+            rows[item_id] = TVDbCatalogItem(
+                item_id=item_id,
+                name=str(name),
+                year=str(year) if year is not None else None,
+                overview=item.get("overview"),
+                image=item.get("image_url") or item.get("image"),
+                slug=item.get("slug"),
+            )
+        return list(rows.values())
+
     def healthcheck(self) -> None:
         self._ensure_token()
         self._request("GET", "/companies", params={"page": 0})

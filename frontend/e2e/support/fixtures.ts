@@ -181,6 +181,19 @@ export const GENRES = {
   ],
 };
 
+/**
+ * Categorie JustWatch come le restituisce l'endpoint della fonte: il valore che
+ * il filtro accetta è lo `short_name`, `name` è la traduzione.
+ */
+export const JUSTWATCH_GENRES = {
+  items: [
+    { short_name: "act", name: "Azione e Avventura", technical_name: "action", slug: "azione-e-avventura" },
+    { short_name: "drm", name: "Drammatico", technical_name: "drama", slug: "drammatico" },
+    { short_name: "doc", name: "Documentario", technical_name: "documentation", slug: "documentario" },
+  ],
+  total: 3,
+};
+
 export const SOURCE_COLLECTION_NETFLIX: Collection = {
   id: "33333333-3333-4333-8333-333333333331",
   slug: "netflix-film-azione",
@@ -774,4 +787,7 @@ export function mockAppShell(api: ApiMock): void {
   api.json("GET", "/api/settings", SETTINGS);
   api.json("GET", "/api/bindings", { items: [], total: 0, page: 1, page_size: 25, has_more: false });
   api.json("GET", "/api/runs", { items: [], total: 0, page: 1, page_size: 25, has_more: false });
+  // Il builder parte da JustWatch prima che le impostazioni atterrino: la lista
+  // delle categorie può essere chiesta anche da schermate che poi cambiano fonte.
+  api.json("GET", "/api/sources/justwatch/genres", JUSTWATCH_GENRES);
 }

@@ -7,7 +7,7 @@ import { sourceLabel, type Tone } from "./status";
  * il fallback sull'id serve solo se il provider è stato rimosso.
  */
 export function collectionProviderName(collection: Collection): string {
-  return collection.provider_name ?? collection.provider_slug ?? collection.provider_id;
+  return collection.provider_name ?? collection.provider_slug ?? collection.provider_id ?? "—";
 }
 
 export function bindingCollectionName(binding: Binding): string {
@@ -25,6 +25,7 @@ const COLLECTION_KIND_LABELS: Record<CollectionKind, string> = {
   CUSTOM_FILTER: "Combinata locale",
   CHART: "Classifica",
   UPCOMING: "In arrivo",
+  STATIC: "Statica",
 };
 
 export function collectionKindLabel(kind: CollectionKind): string {

@@ -19,9 +19,12 @@ from app.api.deps import (
 from app.api.schemas import catalog as schemas_catalog
 from app.core.config import Settings
 from app.db.models import AppUser
+from app.domain.commands import StaticItemsAddIn, StaticItemsOrderIn, StaticItemsRemoveIn
 from app.domain.enums import CollectionKind, CollectionOrigin, MediaType
 from app.services import collection_admin
 from app.services import collections as collections_service
+from app.services import snapshots as snapshots_service
+from app.services import static_collections as static_collections_service
 from app.services import tv_events as tv_events_service
 
 router = APIRouter(tags=["collections"])
@@ -128,6 +131,114 @@ def list_collection_episode_events(
         items=[schemas_catalog.EpisodeEventOut.model_validate(item) for item in items],
         total=total,
     )
+
+
+def _static_items_out(
+    db: Session,
+    collection,
+    *,
+    added: int = 0,
+    skipped: int = 0,
+    removed: int = 0,
+    reordered: bool = False,
+) -> schemas_catalog.StaticItemsOut:
+    views: list = []
+    snapshot_id = collection.last_valid_snapshot_id
+    if snapshot_id is not None:
+        views, _ = snapshots_service.list_snapshot_items(
+            db, snapshot_id, page=1, page_size=static_collections_service.MAX_STATIC_ITEMS
+        )
+    items = [schemas_catalog.SnapshotItemOut.model_validate(view) for view in views]
+    return schemas_catalog.StaticItemsOut(
+        collection_id=collection.id,
+        snapshot_id=snapshot_id,
+        items_count=len(items),
+        added=added,
+        skipped=skipped,
+        removed=removed,
+        reordered=reordered,
+        items=items,
+    )
+
+
+@router.get(
+    "/collections/{collection_id}/items",
+    response_model=schemas_catalog.StaticItemsOut,
+    summary="Elementi di una collezione statica (ordine corrente)",
+)
+def list_static_items(
+    collection_id: uuid.UUID,
+    db: Session = Depends(get_db_dep),
+    _user: AppUser = Depends(get_current_user),
+) -> schemas_catalog.StaticItemsOut:
+    collection = static_collections_service.require_static_collection(db, collection_id)
+    return _static_items_out(db, collection)
+
+
+@router.post(
+    "/collections/{collection_id}/items",
+    response_model=schemas_catalog.StaticItemsOut,
+    dependencies=[Depends(require_csrf)],
+    summary="Aggiunge titoli a una collezione statica (dedup per identità)",
+)
+def add_static_items(
+    collection_id: uuid.UUID,
+    payload: StaticItemsAddIn,
+    db: Session = Depends(get_db_dep),
+    user: AppUser = Depends(get_current_user),
+) -> schemas_catalog.StaticItemsOut:
+    inputs = [
+        static_collections_service.StaticItemInput(
+            media_type=item.media_type,
+            tmdb_id=item.tmdb_id,
+            imdb_id=item.imdb_id,
+            tvdb_id=item.tvdb_id,
+            title=item.title,
+            year=item.year,
+            poster_url=item.poster_url,
+        )
+        for item in payload.items
+    ]
+    collection, added, skipped = static_collections_service.add_items(
+        db, collection_id, inputs, actor_user_id=user.id
+    )
+    return _static_items_out(db, collection, added=added, skipped=skipped)
+
+
+@router.delete(
+    "/collections/{collection_id}/items",
+    response_model=schemas_catalog.StaticItemsOut,
+    dependencies=[Depends(require_csrf)],
+    summary="Rimuove titoli da una collezione statica",
+)
+def remove_static_items(
+    collection_id: uuid.UUID,
+    payload: StaticItemsRemoveIn,
+    db: Session = Depends(get_db_dep),
+    user: AppUser = Depends(get_current_user),
+) -> schemas_catalog.StaticItemsOut:
+    collection, removed = static_collections_service.remove_items(
+        db, collection_id, payload.media_ids, actor_user_id=user.id
+    )
+    return _static_items_out(db, collection, removed=removed)
+
+
+@router.put(
+    "/collections/{collection_id}/items/order",
+    response_model=schemas_catalog.StaticItemsOut,
+    dependencies=[Depends(require_csrf)],
+    summary="Riordina una collezione statica (elenco completo degli id)",
+)
+def reorder_static_items(
+    collection_id: uuid.UUID,
+    payload: StaticItemsOrderIn,
+    db: Session = Depends(get_db_dep),
+    user: AppUser = Depends(get_current_user),
+) -> schemas_catalog.StaticItemsOut:
+    collection = static_collections_service.reorder_items(
+        db, collection_id, payload.media_ids, actor_user_id=user.id
+    )
+    return _static_items_out(db, collection, reordered=True)
 
 
 @router.post(

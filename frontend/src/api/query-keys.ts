@@ -43,6 +43,10 @@ export const queryKeys = {
     ["catalog-changes", filters] as const,
   targets: (mediaType?: string) => ["targets", mediaType ?? "all"] as const,
   genres: (mediaType: string) => ["genres", mediaType] as const,
+  justwatchGenres: ["justwatch-genres"] as const,
+  staticItems: (collectionId: string) => ["collection", collectionId, "items"] as const,
+  sourceSearch: (source: string, query: string, mediaType: string, page: number) =>
+    ["source-search", source, query, mediaType, page] as const,
   runs: (filters: RunFilters) => ["runs", filters] as const,
   bindings: ["bindings"] as const,
   binding: (id: string) => ["binding", id] as const,

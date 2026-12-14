@@ -49,20 +49,35 @@ import {
   BINDING_POLICY_VERSION,
   DEFAULT_BINDING_DRAFT,
   bindingDraftSchema,
-  bindingStepFields,
   type BindingDraft,
 } from "../lib/validation";
 
-const STEPS = [
-  "Provider e paese",
-  "Fonte",
-  "Collezione",
-  "Film o serie",
-  "Anteprima",
-  "Lista MDBList",
-  "Modo e soglie",
-  "Conferma",
-];
+const STEPS = ["Collezione", "Lista e regole", "Anteprima e conferma"];
+
+/**
+ * Campi validati per ciascuno dei tre passi: il primo raccoglie provider,
+ * fonte, collezione e tipo media; il secondo la lista MDBList e le regole di
+ * sync; il terzo anteprima, conferme e policy. Il payload non cambia.
+ */
+const STEP_FIELDS: Record<number, (keyof BindingDraft)[]> = {
+  1: ["country", "providerId", "sourceId", "collectionId", "mediaType"],
+  2: [
+    "targetMode",
+    "targetId",
+    "newListName",
+    "private",
+    "mode",
+    "schedule",
+    "scheduleTime",
+    "schedulePolicy",
+    "preserveOrder",
+    "reorderEnabled",
+    "requireReview",
+    "maxRemovalPct",
+    "maxRemovalAbs",
+  ],
+  3: ["previewId", "acknowledgedRemovals", "policyAccepted", "justwatchPolicyAccepted", "confirmName"],
+};
 
 const MIRROR_WARNING =
   "MIRROR rimuoverà dalla lista gli elementi non presenti nella collezione, inclusi quelli aggiunti manualmente. L'operazione è tracciata e reversibile solo con un nuovo snapshot/sync.";
@@ -178,7 +193,7 @@ export default function BindingWizardPage() {
     initialStepChecked.current = true;
     void (async () => {
       for (let candidate = 1; candidate < step; candidate += 1) {
-        const valid = await trigger(bindingStepFields[candidate]);
+        const valid = await trigger(STEP_FIELDS[candidate]);
         if (!valid) {
           setSearchParams({ step: String(candidate) }, { replace: true });
           return;
@@ -290,14 +305,14 @@ export default function BindingWizardPage() {
 
   const goNext = async () => {
     setStepMessage(null);
-    const valid = await trigger(bindingStepFields[step], { shouldFocus: true });
+    const valid = await trigger(STEP_FIELDS[step], { shouldFocus: true });
     if (!valid) return;
 
-    if (step === 3 && selectedCollection && selectedCollection.media_type !== values.mediaType) {
+    if (step === 1 && selectedCollection && selectedCollection.media_type !== values.mediaType) {
       setValue("mediaType", selectedCollection.media_type);
     }
 
-    if (step === 5) {
+    if (step === 3) {
       if (!previewReady) {
         setStepMessage(
           "Calcola un'anteprima valida (READY) prima di procedere; se è BLOCKED serve la revisione manuale.",
@@ -338,8 +353,8 @@ export default function BindingWizardPage() {
     }
   };
 
-  const renderStep = () => {
-    switch (step) {
+  const renderPart = (part: number) => {
+    switch (part) {
       case 1:
         return (
           <div className="space-y-4">
@@ -1016,11 +1031,41 @@ export default function BindingWizardPage() {
     }
   };
 
+  const renderStep = () => {
+    switch (step) {
+      case 1:
+        return (
+          <div className="space-y-6">
+            {renderPart(1)}
+            {renderPart(2)}
+            {renderPart(3)}
+            {renderPart(4)}
+          </div>
+        );
+      case 2:
+        return (
+          <div className="space-y-6">
+            {renderPart(6)}
+            {renderPart(7)}
+          </div>
+        );
+      case 3:
+        return (
+          <div className="space-y-6">
+            {renderPart(5)}
+            {renderPart(8)}
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
       <PageHeader
         title="Nuovo binding"
-        description="Otto passaggi: provider, fonte, collezione, tipo, anteprima, lista, modo e conferma."
+        description="Tre passaggi: collezione, lista MDBList con le regole, anteprima e conferma."
         actions={
           <Button
             variant="ghost"

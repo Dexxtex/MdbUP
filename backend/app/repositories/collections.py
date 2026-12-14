@@ -56,6 +56,9 @@ def count_by_provider(
         stmt = stmt.where(Collection.country_code == country_code)
     counts: dict[uuid.UUID, dict[str, int]] = {}
     for provider_id, media_type, total in db.execute(stmt).all():
+        if provider_id is None:
+            # Collezioni statiche: nessun provider da contare.
+            continue
         counts.setdefault(provider_id, {})[media_type] = int(total)
     return counts
 
@@ -71,7 +74,11 @@ def count_by_provider_for_source(
     )
     if country_code is not None:
         stmt = stmt.where(Collection.country_code == country_code)
-    return {provider_id: int(total) for provider_id, total in db.execute(stmt).all()}
+    return {
+        provider_id: int(total)
+        for provider_id, total in db.execute(stmt).all()
+        if provider_id is not None
+    }
 
 
 def upsert_collection(db: Session, *, slug: str, **fields: Any) -> Collection:

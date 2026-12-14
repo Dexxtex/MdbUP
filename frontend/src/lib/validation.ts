@@ -177,24 +177,23 @@ export const DEFAULT_BINDING_DRAFT: BindingDraft = {
 
 /** Campi validati da ciascuno step del wizard (1-based). */
 export const bindingStepFields: Record<number, (keyof BindingDraft)[]> = {
-  1: ["country", "providerId"],
-  2: ["sourceId"],
-  3: ["collectionId", "mediaType"],
-  4: ["mediaType"],
-  5: ["previewId", "acknowledgedRemovals"],
-  6: ["targetMode", "targetId", "newListName", "private"],
-  7: [
+  1: ["country", "providerId", "sourceId", "collectionId", "mediaType"],
+  2: [
+    "targetMode",
+    "targetId",
+    "newListName",
+    "private",
     "mode",
     "schedule",
     "scheduleTime",
-    "maxRemovalPct",
-    "maxRemovalAbs",
+    "schedulePolicy",
     "preserveOrder",
     "reorderEnabled",
-    "schedulePolicy",
     "requireReview",
+    "maxRemovalPct",
+    "maxRemovalAbs",
   ],
-  8: ["policyAccepted", "justwatchPolicyAccepted", "confirmName"],
+  3: ["previewId", "acknowledgedRemovals", "policyAccepted", "justwatchPolicyAccepted", "confirmName"],
 };
 
 export const BINDING_POLICY_VERSION = "planning-v1";

@@ -23,6 +23,8 @@ import type {
   SessionResponse,
   SettingsOut,
   SourceHealthcheck,
+  StaticItemInput,
+  StaticItemsResponse,
   Target,
   User,
 } from "../api/types";
@@ -64,7 +66,7 @@ export interface CreateBindingPayload {
 
 export interface CollectionUpdatePayload {
   name?: string;
-  source_key?: "tmdb" | "justwatch" | "combined";
+  source_key?: "tmdb" | "justwatch" | "combined" | "static";
   combine_mode?: CombineMode;
   kind?: string;
   offer_types?: OfferType[];
@@ -468,5 +470,115 @@ export function useVerifyCredential(kind: CredentialKind) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.credentials });
     },
+  });
+}
+
+
+function patchStaticItems(
+  queryClient: ReturnType<typeof useQueryClient>,
+  collectionId: string,
+  updater: (current: StaticItemsResponse) => StaticItemsResponse,
+) {
+  queryClient.setQueryData<StaticItemsResponse>(
+    queryKeys.staticItems(collectionId),
+    (current) => (current ? updater(current) : current),
+  );
+}
+
+function invalidateStatic(queryClient: ReturnType<typeof useQueryClient>, collectionId: string) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.staticItems(collectionId) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.collection(collectionId) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.collectionSnapshots(collectionId) });
+  void queryClient.invalidateQueries({ queryKey: ["collections"] });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+}
+
+/** Aggiunge titoli a una collezione statica (il backend deduplica per identità). */
+export function useAddStaticItems(collectionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (items: StaticItemInput[]) =>
+      apiFetch<StaticItemsResponse>(`/collections/${collectionId}/items`, {
+        method: "POST",
+        body: { items },
+      }),
+    onSuccess: () => invalidateStatic(queryClient, collectionId),
+  });
+}
+
+/** Rimuove titoli con aggiornamento ottimistico della lista in cache. */
+export function useRemoveStaticItems(collectionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mediaIds: string[]) =>
+      apiFetch<StaticItemsResponse>(`/collections/${collectionId}/items`, {
+        method: "DELETE",
+        body: { media_ids: mediaIds },
+      }),
+    onMutate: (mediaIds) => {
+      const removed = new Set(mediaIds);
+      patchStaticItems(queryClient, collectionId, (current) => {
+        const items = current.items.filter(
+          (item) => !item.media_id || !removed.has(item.media_id),
+        );
+        return { ...current, items, items_count: items.length };
+      });
+    },
+    onSuccess: (response) => {
+      queryClient.setQueryData(queryKeys.staticItems(collectionId), response);
+    },
+    onError: () => invalidateStatic(queryClient, collectionId),
+    onSettled: () => invalidateStatic(queryClient, collectionId),
+  });
+}
+
+/** Riordino completo: aggiornamento ottimistico dell'ordine in cache. */
+export function useReorderStaticItems(collectionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mediaIds: string[]) =>
+      apiFetch<StaticItemsResponse>(`/collections/${collectionId}/items/order`, {
+        method: "PUT",
+        body: { media_ids: mediaIds },
+      }),
+    onMutate: (mediaIds) => {
+      patchStaticItems(queryClient, collectionId, (current) => {
+        const byId = new Map(current.items.map((item) => [item.media_id ?? "", item]));
+        const items = mediaIds
+          .map((id, index) => {
+            const item = byId.get(id);
+            return item ? { ...item, position: index } : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        return items.length === current.items.length
+          ? { ...current, items }
+          : current;
+      });
+    },
+    onSuccess: (response) => {
+      queryClient.setQueryData(queryKeys.staticItems(collectionId), response);
+    },
+    onError: () => invalidateStatic(queryClient, collectionId),
+    onSettled: () => invalidateStatic(queryClient, collectionId),
+  });
+}
+
+
+/** Aggiunta a una collezione statica scelta a runtime (pagina Sorgenti). */
+export function useAddStaticItemsAny() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      collectionId,
+      items,
+    }: {
+      collectionId: string;
+      items: StaticItemInput[];
+    }) =>
+      apiFetch<StaticItemsResponse>(`/collections/${collectionId}/items`, {
+        method: "POST",
+        body: { items },
+      }),
+    onSuccess: (_response, variables) => invalidateStatic(queryClient, variables.collectionId),
   });
 }

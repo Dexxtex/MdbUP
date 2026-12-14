@@ -189,7 +189,7 @@ type AvailabilityStatus = "CURRENT" | "UPCOMING" | "LEAVING";
 export type DefaultSource = "justwatch" | "tmdb";
 
 /** Fonte selezionabile nel builder: TMDb, JustWatch o combinata locale. */
-export type BuilderSource = "tmdb" | "justwatch" | "combined";
+export type BuilderSource = "tmdb" | "justwatch" | "combined" | "static";
 
 /** Modalità di combinazione per `source_key=combined`. */
 export type CombineMode = "UNION" | "INTERSECTION";
@@ -533,9 +533,16 @@ export type RunAccepted = Schemas["RunAcceptedOut"];
 export type PreviewAccepted = Schemas["PreviewAcceptedOut"];
 
 
+export interface JustWatchGenre {
+  short_name: string;
+  name: string;
+  technical_name?: string | null;
+  slug?: string | null;
+}
+
 export interface CollectionCreatePayload {
   provider_id?: string;
-  source_key?: "tmdb" | "justwatch" | "combined";
+  source_key?: "tmdb" | "justwatch" | "combined" | "static";
   combine_mode?: CombineMode;
   media_type: string;
   name: string;
@@ -543,6 +550,8 @@ export interface CollectionCreatePayload {
   kind: string;
   offer_types?: OfferType[];
   genre_ids: number[];
+  /** Categorie JustWatch (short name): solo `source_key=justwatch`. */
+  genres?: string[];
   monetization_type: string;
   window_days?: number;
   source_collection_id?: string;
@@ -629,4 +638,48 @@ export interface ProviderCatalog {
   items: ProviderCandidate[];
   sources: ProviderCatalogSource[];
   total: number;
+}
+
+
+/* Collezioni statiche: item curati a mano e ricerca titoli sulle sorgenti. */
+export interface StaticItemInput {
+  media_type: MediaType;
+  tmdb_id?: number;
+  imdb_id?: string;
+  tvdb_id?: number;
+  title?: string;
+  year?: number;
+  poster_url?: string;
+}
+
+export interface StaticItemsResponse {
+  collection_id: string;
+  snapshot_id?: string | null;
+  items_count: number;
+  added: number;
+  skipped: number;
+  removed: number;
+  reordered: boolean;
+  items: SnapshotItem[];
+}
+
+export interface SourceSearchItem {
+  source: string;
+  media_type?: MediaType | null;
+  tmdb_id?: number | null;
+  imdb_id?: string | null;
+  tvdb_id?: number | null;
+  title: string;
+  year?: number | null;
+  overview?: string | null;
+  poster_url?: string | null;
+}
+
+export interface SourceSearchResponse {
+  source: string;
+  media_type: string;
+  query: string;
+  page: number;
+  total: number;
+  items: SourceSearchItem[];
 }

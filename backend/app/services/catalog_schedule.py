@@ -252,7 +252,11 @@ def _catalog_rows(db: Session) -> list[_CatalogRow]:
             collection_id=collection.id,
             slug=collection.slug,
             name=collection.name,
-            provider_name=provider_names.get(collection.provider_id, ""),
+            provider_name=(
+                provider_names.get(collection.provider_id, "")
+                if collection.provider_id is not None
+                else ""
+            ),
             last_complete_at=completed_at.get(collection.id),
             last_attempt_at=attempted_at.get(collection.id),
             running=str(collection.id) in running_ids,

@@ -40,7 +40,7 @@ class CollectionOut(BaseModel):
     id: uuid.UUID
     slug: str
     name: str
-    provider_id: uuid.UUID
+    provider_id: uuid.UUID | None = None
     provider_slug: str | None = None
     provider_name: str | None = None
     source_id: uuid.UUID
@@ -95,6 +95,8 @@ class SnapshotItemOut(BaseModel):
     media_type: str | None = None
     tmdb_id: int | None = None
     imdb_id: str | None = None
+    tvdb_id: int | None = None
+    poster_url: str | None = None
     title: str | None = None
     release_year: int | None = None
     resolution_status: str
@@ -104,6 +106,40 @@ class SnapshotItemOut(BaseModel):
     source_date_created: date | None = None
     availability_status: str | None = None
     source_offer_types: list[str] = []
+
+
+class StaticItemsOut(BaseModel):
+    """Stato di una collezione statica dopo una modifica degli item."""
+
+    collection_id: uuid.UUID
+    snapshot_id: uuid.UUID | None = None
+    items_count: int
+    added: int = 0
+    skipped: int = 0
+    removed: int = 0
+    reordered: bool = False
+    items: list[SnapshotItemOut] = []
+
+
+class SourceSearchItemOut(BaseModel):
+    source: str
+    media_type: str | None = None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
+    tvdb_id: int | None = None
+    title: str
+    year: int | None = None
+    overview: str | None = None
+    poster_url: str | None = None
+
+
+class SourceSearchOut(BaseModel):
+    source: str
+    media_type: str
+    query: str
+    page: int = 1
+    total: int
+    items: list[SourceSearchItemOut]
 
 
 class SnapshotItemListOut(BaseModel):
@@ -234,6 +270,22 @@ class TVDbGenreOut(BaseModel):
 
 class TVDbGenreListOut(BaseModel):
     items: list[TVDbGenreOut]
+    total: int
+
+
+class JustWatchGenreOut(BaseModel):
+    """Categoria JustWatch: `short_name` è il valore che il filtro accetta."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    short_name: str
+    name: str
+    technical_name: str | None = None
+    slug: str | None = None
+
+
+class JustWatchGenreListOut(BaseModel):
+    items: list[JustWatchGenreOut]
     total: int
 
 

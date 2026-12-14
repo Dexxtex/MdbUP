@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { apiFetch, isApiError, pageItems } from "../api/client";
 import { queryKeys, type CollectionFilters, type RunFilters } from "../api/query-keys";
 import { settingsFromItems } from "../api/settings";
@@ -14,6 +14,7 @@ import type {
   CredentialList,
   DashboardResponse,
   EpisodeEventList,
+  JustWatchGenre,
   NotificationChannel,
   NotificationChannelList,
   Operation,
@@ -28,6 +29,8 @@ import type {
   SettingsOut,
   Snapshot,
   SnapshotItemList,
+  SourceSearchResponse,
+  StaticItemsResponse,
   SnapshotList,
   Source,
   SourceList,
@@ -169,6 +172,24 @@ export function useGenres(mediaType: string) {
         { signal },
       ),
     staleTime: Infinity,
+  });
+}
+
+/**
+ * Categorie JustWatch lette dall'endpoint della fonte (non da una copia
+ * locale): `short_name` è il valore che il filtro accetta. Se la fonte non
+ * risponde la UI lo dice e si può salvare senza categorie.
+ */
+export function useJustWatchGenres(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.justwatchGenres,
+    queryFn: ({ signal }) =>
+      apiFetch<{ items: JustWatchGenre[]; total: number }>(
+        "/sources/justwatch/genres",
+        { signal },
+      ),
+    enabled,
+    staleTime: 10 * 60 * 1000,
   });
 }
 
@@ -375,5 +396,62 @@ export function useCredentials() {
       const payload = await apiFetch<CredentialList>("/credentials", { signal });
       return pageItems<Credential>(payload);
     },
+  });
+}
+
+
+/** Item correnti di una collezione statica (snapshot materializzato). */
+export function useStaticItems(collectionId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.staticItems(collectionId ?? ""),
+    queryFn: ({ signal }) =>
+      apiFetch<StaticItemsResponse>(`/collections/${collectionId}/items`, { signal }),
+    enabled: Boolean(collectionId),
+  });
+}
+
+/**
+ * Item di più collezioni statiche in parallelo: serve alla pagina Sorgenti per
+ * mostrare "già presente" su ciascuna destinazione senza una chiamata per riga.
+ */
+export function useStaticItemsMany(collectionIds: readonly string[]) {
+  return useQueries({
+    queries: collectionIds.map((id) => ({
+      queryKey: queryKeys.staticItems(id),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        apiFetch<StaticItemsResponse>(`/collections/${id}/items`, { signal }),
+    })),
+  });
+}
+
+/** Ricerca titoli su una sorgente (TMDb film/serie o TVDB serie). */
+export function useSourceSearch(
+  source: "tmdb" | "tvdb" | "justwatch" | null,
+  query: string,
+  mediaType: string,
+  page = 1,
+) {
+  const needle = query.trim();
+  return useQuery({
+    queryKey: queryKeys.sourceSearch(source ?? "", needle, mediaType, page),
+    queryFn: ({ signal }) => {
+      if (source === "tvdb") {
+        return apiFetch<SourceSearchResponse>(
+          `/sources/tvdb/search?q=${encodeURIComponent(needle)}`,
+          { signal },
+        );
+      }
+      if (source === "justwatch") {
+        return apiFetch<SourceSearchResponse>(
+          `/sources/justwatch/search?q=${encodeURIComponent(needle)}`,
+          { signal },
+        );
+      }
+      return apiFetch<SourceSearchResponse>(
+        `/sources/tmdb/search?q=${encodeURIComponent(needle)}&media_type=${mediaType}&page=${page}`,
+        { signal },
+      );
+    },
+    enabled: Boolean(source) && needle.length >= 2,
   });
 }

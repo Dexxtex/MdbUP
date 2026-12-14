@@ -75,3 +75,9 @@ def filter_series(
             sort=sort,
             sort_type=sort_type,
         )
+
+
+def search_series(db: Session, settings: Settings, query: str) -> list[TVDbCatalogItem]:
+    """TVDB series by title: identifiers for static collections, no availability."""
+    with _client(db, settings) as client:
+        return client.search_series(query)

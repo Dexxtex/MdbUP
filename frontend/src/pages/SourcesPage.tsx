@@ -1,0 +1,365 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+
+import type { MediaType, SourceSearchItem, StaticItemInput } from "../api/types";
+import { useAddStaticItemsAny } from "../hooks/mutations";
+import {
+  useCollections,
+  useSourceSearch,
+  useStaticItemsMany,
+} from "../hooks/queries";
+import { EmptyState, ErrorState, InlineNotice, Skeleton } from "../components/ui/feedback";
+import { Button, Card, Input, PageHeader } from "../components/ui/primitives";
+import { Kbd } from "../components/ui/kbd";
+import { TabPanel, Tabs } from "../components/ui/tabs";
+import { StatusPill } from "../components/ui/status-pill";
+import { useToast } from "../components/ui/toast";
+import { IconSearch } from "../components/ui/icons";
+import { formatNumber } from "../lib/format";
+
+type SourceTabId = "tmdb-movie" | "tmdb-show" | "tvdb-show" | "jw-all";
+
+const SOURCE_TABS: { id: SourceTabId; label: string }[] = [
+  { id: "tmdb-movie", label: "TMDb · Film" },
+  { id: "tmdb-show", label: "TMDb · Serie" },
+  { id: "tvdb-show", label: "TVDB · Serie" },
+  { id: "jw-all", label: "JustWatch · Tutti" },
+];
+
+function tabConfig(
+  id: SourceTabId,
+): { source: "tmdb" | "tvdb" | "justwatch"; mediaType: MediaType | null } {
+  if (id === "tmdb-movie") return { source: "tmdb", mediaType: "MOVIE" };
+  if (id === "tmdb-show") return { source: "tmdb", mediaType: "SHOW" };
+  if (id === "jw-all") return { source: "justwatch", mediaType: null };
+  return { source: "tvdb", mediaType: "SHOW" };
+}
+
+/** Tipo del risultato: quello dichiarato dal server, altrimenti quello del tab. */
+function itemMediaType(item: SourceSearchItem, tab: SourceTabId): MediaType {
+  return item.media_type ?? tabConfig(tab).mediaType ?? "MOVIE";
+}
+
+/** Chiave di identità usata per "già presente" contro le collezioni statiche. */
+function matchesMembership(
+  item: SourceSearchItem,
+  mediaType: MediaType,
+): (existing: {
+  tmdb_id?: number | null;
+  tvdb_id?: number | null;
+  media_type?: string | null;
+}) => boolean {
+  return (existing) => {
+    if ((existing.media_type ?? "") !== mediaType) return false;
+    if (item.tmdb_id != null && existing.tmdb_id != null) return existing.tmdb_id === item.tmdb_id;
+    if (item.tvdb_id != null && existing.tvdb_id != null) return existing.tvdb_id === item.tvdb_id;
+    return false;
+  };
+}
+
+/**
+ * Esplora Sorgenti: ricerca titoli su TMDb e TVDB e aggiunta rapida alle
+ * collezioni statiche. La ricerca non perde posizione né testo dopo un add.
+ */
+export default function SourcesPage() {
+  const [searchParams] = useSearchParams();
+  const preselect = searchParams.get("collection");
+  const [tab, setTab] = useState<SourceTabId>("tmdb-movie");
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const toast = useToast();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(query.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const collections = useCollections({});
+  const staticCollections = useMemo(
+    () =>
+      (collections.data ?? [])
+        .filter((collection) => collection.kind === "STATIC")
+        .sort((a, b) => {
+          if (preselect && a.id === preselect) return -1;
+          if (preselect && b.id === preselect) return 1;
+          return a.name.localeCompare(b.name);
+        }),
+    [collections.data, preselect],
+  );
+  const staticIds = useMemo(
+    () => staticCollections.map((collection) => collection.id),
+    [staticCollections],
+  );
+  const itemQueries = useStaticItemsMany(staticIds);
+
+  const membershipByCollection = useMemo(() => {
+    const map = new Map<string, SnapshotLookup[]>();
+    staticIds.forEach((id, index) => {
+      const items = itemQueries[index]?.data?.items ?? [];
+      map.set(id, items as SnapshotLookup[]);
+    });
+    return map;
+  }, [staticIds, itemQueries]);
+
+  const { source, mediaType } = tabConfig(tab);
+  const search = useSourceSearch(source, debounced, mediaType ?? "");
+  const results = search.data?.items ?? [];
+
+  const addMutation = useAddStaticItemsAny();
+
+  const onAdd = async (collectionId: string, collectionName: string, item: SourceSearchItem) => {
+    const payload: StaticItemInput = {
+      media_type: itemMediaType(item, tab),
+      tmdb_id: item.tmdb_id ?? undefined,
+      imdb_id: item.imdb_id ?? undefined,
+      tvdb_id: item.tvdb_id ?? undefined,
+      title: item.title,
+      year: item.year ?? undefined,
+      poster_url: item.poster_url ?? undefined,
+    };
+    try {
+      const response = await addMutation.mutateAsync({ collectionId, items: [payload] });
+      toast.notify({
+        tone: response.skipped > 0 ? "info" : "success",
+        title:
+          response.skipped > 0
+            ? `Già presente in ${collectionName}`
+            : `Aggiunto a ${collectionName}`,
+        description: item.title,
+      });
+    } catch (error) {
+      toast.notify({
+        tone: "error",
+        title: "Aggiunta non riuscita",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Sorgenti"
+        title="Esplora Sorgenti"
+        description="Cerca titoli su TMDb, TheTVDB e JustWatch e aggiungili alle collezioni statiche senza spostarti dalla ricerca."
+      />
+
+      {collections.isSuccess && staticCollections.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="Nessuna collezione statica"
+            description="Le destinazioni dell'aggiunta sono le collezioni statiche: creane una e torna qui a popolarla."
+            action={
+              <Link
+                to="/app/collections/new?source=static"
+                className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+              >
+                Crea una collezione statica
+              </Link>
+            }
+          />
+        </Card>
+      ) : null}
+
+      <Card className="mb-6" testId="source-search-card">
+        <Tabs
+          tabs={SOURCE_TABS}
+          value={tab}
+          onChange={(id) => setTab(id as SourceTabId)}
+          label="Sorgente della ricerca"
+          testId="source-search-tabs"
+          className="mb-4"
+        />
+        <TabPanel tabId={tab}>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
+              <IconSearch />
+            </span>
+            <Input
+              ref={searchRef}
+              id="source-search"
+              data-testid="source-search-input"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={
+                source === "tvdb"
+                  ? "Cerca una serie su TVDB (es. Dark)…"
+                  : source === "justwatch"
+                    ? "Cerca un titolo su JustWatch (film e serie)…"
+                    : "Cerca un titolo (es. Matrix)…"
+              }
+              aria-label="Cerca un titolo"
+              className="pl-9 pr-16"
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
+              <Kbd>/</Kbd>
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-ink-muted">
+            {debounced.length < 2
+              ? "Scrivi almeno 2 caratteri. "
+              : `${formatNumber(search.data?.total ?? 0)} risultati. `}
+            {source === "tvdb"
+              ? "TVDB fornisce identificativi e poster, non la disponibilità italiana."
+              : source === "justwatch"
+                ? "JustWatch cerca film e serie insieme; il titolo è aggiungibile solo alle collezioni dello stesso tipo."
+                : "TMDb restituisce id TMDb e poster; l'anteprima non salva nulla finché non aggiungi."}
+          </p>
+        </TabPanel>
+      </Card>
+
+      {search.isError ? (
+        <div className="mb-4">
+          <ErrorState error={search.error} onRetry={() => void search.refetch()} />
+        </div>
+      ) : null}
+
+      {search.isFetching ? (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : null}
+
+      {search.isSuccess && debounced.length >= 2 && results.length === 0 ? (
+        <InlineNotice tone="info">
+          Nessun risultato per “{debounced}” su {source === "tvdb" ? "TVDB" : "TMDb"}.
+        </InlineNotice>
+      ) : null}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="source-results">
+        {results.map((item) => {
+          const key = `${item.source}:${item.tmdb_id ?? item.tvdb_id ?? item.title}`;
+          return (
+            <article
+              key={key}
+              data-testid={`source-result-${item.tmdb_id ?? item.tvdb_id ?? item.title}`}
+              className="flex gap-3 rounded-xl border border-line bg-surface p-3 shadow-card"
+            >
+              <PosterThumb url={item.poster_url} title={item.title} />
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-sm font-semibold text-ink">{item.title}</h3>
+                <p className="text-xs text-ink-muted">
+                  {item.year ?? "—"} ·{" "}
+                  {itemMediaType(item, tab) === "MOVIE" ? "Film" : "Serie"} ·{" "}
+                  <span className="font-mono">
+                    {source === "tvdb"
+                      ? `tvdb:${item.tvdb_id ?? "—"}`
+                      : `tmdb:${item.tmdb_id ?? "—"}`}
+                  </span>
+                </p>
+                {item.overview ? (
+                  <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{item.overview}</p>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {staticCollections.length === 0 ? (
+                    <span className="text-xs text-ink-faint">Crea una collezione statica</span>
+                  ) : (
+                    staticCollections.map((collection) => {
+                      const mediaType = itemMediaType(item, tab);
+                      const compatible = collection.media_type === mediaType;
+                      const present =
+                        compatible &&
+                        (membershipByCollection.get(collection.id) ?? []).some(
+                          matchesMembership(item, mediaType),
+                        );
+                      const target = preselect === collection.id;
+                      if (!compatible) {
+                        return (
+                          <Button
+                            key={collection.id}
+                            size="sm"
+                            variant="secondary"
+                            disabled
+                            data-testid={`add-${item.tmdb_id ?? item.tvdb_id}-${collection.id}`}
+                            title={`${collection.name} è una collezione ${
+                              collection.media_type === "MOVIE" ? "di film" : "di serie"
+                            }: questo titolo è ${
+                              mediaType === "MOVIE" ? "un film" : "una serie"
+                            }.`}
+                          >
+                            + {collection.name} ({collection.media_type === "MOVIE" ? "Film" : "Serie"})
+                          </Button>
+                        );
+                      }
+                      return present ? (
+                        <StatusPill
+                          key={collection.id}
+                          label={`Già in ${collection.name}`}
+                          tone="success"
+                        />
+                      ) : (
+                        <Button
+                          key={collection.id}
+                          size="sm"
+                          variant={target ? "primary" : "secondary"}
+                          data-testid={`add-${item.tmdb_id ?? item.tvdb_id}-${collection.id}`}
+                          busy={
+                            addMutation.isPending &&
+                            addMutation.variables?.collectionId === collection.id
+                          }
+                          onClick={() => void onAdd(collection.id, collection.name, item)}
+                        >
+                          + {collection.name}
+                        </Button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+interface SnapshotLookup {
+  tmdb_id?: number | null;
+  tvdb_id?: number | null;
+  media_type?: string | null;
+}
+
+function PosterThumb({ url, title }: { url?: string | null; title: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) {
+    return (
+      <div
+        aria-hidden="true"
+        className="flex h-24 w-16 shrink-0 items-center justify-center rounded-md border border-line bg-surface-muted text-xs text-ink-faint"
+      >
+        {title.slice(0, 1).toUpperCase()}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt={`Poster di ${title}`}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-24 w-16 shrink-0 rounded-md border border-line object-cover"
+    />
+  );
+}

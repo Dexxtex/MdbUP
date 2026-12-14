@@ -33,6 +33,8 @@ from app.services import sync as sync_service
 
 PREVIEW_TASK_NAME = "sync_preview"
 PREVIEW_QUEUE = "previews"
+# Elenco completo (non solo il campione) per il diff: tetto per non gonfiare il JSON.
+FULL_LIST_CAP = 500
 
 
 def _resolve_snapshot(
@@ -205,6 +207,16 @@ def create_preview(
                     key.label() for key in plan.remote_duplicates[: planning.SAMPLE_SIZE]
                 ],
             },
+            "lists": {
+                "to_add": [key.label() for key in plan.to_add[:FULL_LIST_CAP]],
+                "to_remove": [key.label() for key in plan.to_remove[:FULL_LIST_CAP]],
+                "unchanged": [key.label() for key in plan.unchanged[:FULL_LIST_CAP]],
+                "truncated": {
+                    "to_add": len(plan.to_add) > FULL_LIST_CAP,
+                    "to_remove": len(plan.to_remove) > FULL_LIST_CAP,
+                    "unchanged": len(plan.unchanged) > FULL_LIST_CAP,
+                },
+            },
             "snapshot_id": str(snapshot.id),
             "snapshot_hash": plan.snapshot_hash,
             "plan_hash": plan.plan_hash if target is not None else None,
@@ -236,6 +248,7 @@ def _fail_preview(
         "counts": _empty_counts(),
         "blocked": None,
         "sample": {},
+        "lists": {},
         "snapshot_id": str(snapshot.id),
         "snapshot_hash": snapshot.checksum,
         "plan_hash": None,
@@ -281,6 +294,7 @@ def get_preview(db: Session, preview_id: uuid.UUID) -> dict[str, Any]:
         "counts": result.get("counts") or _empty_counts(),
         "blocked": result.get("blocked"),
         "sample": result.get("sample") or {},
+        "lists": result.get("lists") or {},
         "snapshot_id": result.get("snapshot_id"),
         "snapshot_hash": result.get("snapshot_hash"),
         "plan_hash": result.get("plan_hash"),

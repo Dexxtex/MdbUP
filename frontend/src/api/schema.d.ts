@@ -421,6 +421,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sources/justwatch/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Categorie JustWatch (lette dall'endpoint, non da una copia locale) */
+        get: operations["list_justwatch_genres_api_sources_justwatch_genres_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/tmdb/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cerca titoli su TMDb (film o serie) per aggiungerli a una collezione statica */
+        get: operations["search_tmdb_titles_api_sources_tmdb_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/tvdb/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cerca serie su TheTVDB (identificativi, nessuna disponibilità per paese) */
+        get: operations["search_tvdb_series_api_sources_tvdb_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/justwatch/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cerca titoli su JustWatch (film e serie, senza credenziali) */
+        get: operations["search_justwatch_titles_api_sources_justwatch_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sources/tvdb/genres": {
         parameters: {
             query?: never;
@@ -553,6 +621,42 @@ export interface paths {
         /** Eventi stagione/episodio delle serie madri nella collezione */
         get: operations["list_collection_episode_events_api_collections__collection_id__episode_events_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/{collection_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Elementi di una collezione statica (ordine corrente) */
+        get: operations["list_static_items_api_collections__collection_id__items_get"];
+        put?: never;
+        /** Aggiunge titoli a una collezione statica (dedup per identità) */
+        post: operations["add_static_items_api_collections__collection_id__items_post"];
+        /** Rimuove titoli da una collezione statica */
+        delete: operations["remove_static_items_api_collections__collection_id__items_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/{collection_id}/items/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Riordina una collezione statica (elenco completo degli id) */
+        put: operations["reorder_static_items_api_collections__collection_id__items_order_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1228,13 +1332,13 @@ export interface components {
              * @default tmdb
              * @enum {string}
              */
-            source_key: "tmdb" | "justwatch" | "combined";
+            source_key: "tmdb" | "justwatch" | "combined" | "static";
             /**
              * Kind
              * @default CATALOG
              * @enum {string}
              */
-            kind: "CATALOG" | "RECENTLY_ADDED" | "CUSTOM_FILTER" | "CHART" | "UPCOMING";
+            kind: "CATALOG" | "RECENTLY_ADDED" | "CUSTOM_FILTER" | "CHART" | "UPCOMING" | "STATIC";
             /**
              * Combine Mode
              * @default UNION
@@ -1247,6 +1351,8 @@ export interface components {
             genre_ids?: number[];
             /** Exclude Genre Ids */
             exclude_genre_ids?: number[];
+            /** Genres */
+            genres?: string[];
             /**
              * Monetization Type
              * @default FLATRATE
@@ -1289,7 +1395,7 @@ export interface components {
          * CollectionKind
          * @enum {string}
          */
-        CollectionKind: "CATALOG" | "RECENTLY_ADDED" | "UPCOMING" | "CHART" | "CUSTOM_FILTER";
+        CollectionKind: "CATALOG" | "RECENTLY_ADDED" | "UPCOMING" | "CHART" | "CUSTOM_FILTER" | "STATIC";
         /** CollectionListOut */
         CollectionListOut: {
             /** Items */
@@ -1313,11 +1419,8 @@ export interface components {
             slug: string;
             /** Name */
             name: string;
-            /**
-             * Provider Id
-             * Format: uuid
-             */
-            provider_id: string;
+            /** Provider Id */
+            provider_id?: string | null;
             /** Provider Slug */
             provider_slug?: string | null;
             /** Provider Name */
@@ -1388,9 +1491,9 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Source Key */
-            source_key?: ("tmdb" | "justwatch" | "combined") | null;
+            source_key?: ("tmdb" | "justwatch" | "combined" | "static") | null;
             /** Kind */
-            kind?: ("CATALOG" | "RECENTLY_ADDED" | "CUSTOM_FILTER" | "CHART" | "UPCOMING") | null;
+            kind?: ("CATALOG" | "RECENTLY_ADDED" | "CUSTOM_FILTER" | "CHART" | "UPCOMING" | "STATIC") | null;
             /** Combine Mode */
             combine_mode?: ("UNION" | "INTERSECTION") | null;
             /** Offer Types */
@@ -1399,6 +1502,8 @@ export interface components {
             genre_ids?: number[] | null;
             /** Exclude Genre Ids */
             exclude_genre_ids?: number[] | null;
+            /** Genres */
+            genres?: string[] | null;
             /** Monetization Type */
             monetization_type?: ("FLATRATE" | "RENT" | "BUY" | "ADS" | "FREE") | null;
             /** Window Days */
@@ -1601,6 +1706,27 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+        };
+        /** JustWatchGenreListOut */
+        JustWatchGenreListOut: {
+            /** Items */
+            items: components["schemas"]["JustWatchGenreOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * JustWatchGenreOut
+         * @description Categoria JustWatch: `short_name` è il valore che il filtro accetta.
+         */
+        JustWatchGenreOut: {
+            /** Short Name */
+            short_name: string;
+            /** Name */
+            name: string;
+            /** Technical Name */
+            technical_name?: string | null;
+            /** Slug */
+            slug?: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1859,6 +1985,10 @@ export interface components {
             blocked?: components["schemas"]["PreviewBlockedOut"] | null;
             /** Sample */
             sample?: {
+                [key: string]: unknown;
+            };
+            /** Lists */
+            lists?: {
                 [key: string]: unknown;
             };
             /** Snapshot Id */
@@ -2346,6 +2476,10 @@ export interface components {
             tmdb_id?: number | null;
             /** Imdb Id */
             imdb_id?: string | null;
+            /** Tvdb Id */
+            tvdb_id?: number | null;
+            /** Poster Url */
+            poster_url?: string | null;
             /** Title */
             title?: string | null;
             /** Release Year */
@@ -2490,6 +2624,45 @@ export interface components {
             /** Last Success At */
             last_success_at?: string | null;
         };
+        /** SourceSearchItemOut */
+        SourceSearchItemOut: {
+            /** Source */
+            source: string;
+            /** Media Type */
+            media_type?: string | null;
+            /** Tmdb Id */
+            tmdb_id?: number | null;
+            /** Imdb Id */
+            imdb_id?: string | null;
+            /** Tvdb Id */
+            tvdb_id?: number | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year?: number | null;
+            /** Overview */
+            overview?: string | null;
+            /** Poster Url */
+            poster_url?: string | null;
+        };
+        /** SourceSearchOut */
+        SourceSearchOut: {
+            /** Source */
+            source: string;
+            /** Media Type */
+            media_type: string;
+            /** Query */
+            query: string;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["SourceSearchItemOut"][];
+        };
         /** StartRunIn */
         StartRunIn: {
             /**
@@ -2501,6 +2674,84 @@ export interface components {
             idempotency_key?: string | null;
             /** Snapshot Id */
             snapshot_id?: string | null;
+        };
+        /**
+         * StaticItemIn
+         * @description Un titolo da aggiungere a una collezione statica: serve almeno un ID.
+         */
+        StaticItemIn: {
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "MOVIE" | "SHOW";
+            /** Tmdb Id */
+            tmdb_id?: number | null;
+            /** Imdb Id */
+            imdb_id?: string | null;
+            /** Tvdb Id */
+            tvdb_id?: number | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Poster Url */
+            poster_url?: string | null;
+        };
+        /** StaticItemsAddIn */
+        StaticItemsAddIn: {
+            /** Items */
+            items: components["schemas"]["StaticItemIn"][];
+        };
+        /** StaticItemsOrderIn */
+        StaticItemsOrderIn: {
+            /** Media Ids */
+            media_ids: string[];
+        };
+        /**
+         * StaticItemsOut
+         * @description Stato di una collezione statica dopo una modifica degli item.
+         */
+        StaticItemsOut: {
+            /**
+             * Collection Id
+             * Format: uuid
+             */
+            collection_id: string;
+            /** Snapshot Id */
+            snapshot_id?: string | null;
+            /** Items Count */
+            items_count: number;
+            /**
+             * Added
+             * @default 0
+             */
+            added: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Removed
+             * @default 0
+             */
+            removed: number;
+            /**
+             * Reordered
+             * @default false
+             */
+            reordered: boolean;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["SnapshotItemOut"][];
+        };
+        /** StaticItemsRemoveIn */
+        StaticItemsRemoveIn: {
+            /** Media Ids */
+            media_ids: string[];
         };
         /** StorageStatusOut */
         StorageStatusOut: {
@@ -3678,6 +3929,122 @@ export interface operations {
             };
         };
     };
+    list_justwatch_genres_api_sources_justwatch_genres_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JustWatchGenreListOut"];
+                };
+            };
+        };
+    };
+    search_tmdb_titles_api_sources_tmdb_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                media_type?: components["schemas"]["MediaType"];
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_tvdb_series_api_sources_tvdb_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_justwatch_titles_api_sources_justwatch_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                media_type?: components["schemas"]["MediaType"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tvdb_genres_api_sources_tvdb_genres_get: {
         parameters: {
             query?: never;
@@ -4014,6 +4381,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeEventListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_static_items_api_collections__collection_id__items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaticItemsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_static_items_api_collections__collection_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticItemsAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaticItemsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_static_items_api_collections__collection_id__items_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticItemsRemoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaticItemsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_static_items_api_collections__collection_id__items_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaticItemsOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaticItemsOut"];
                 };
             };
             /** @description Validation Error */
