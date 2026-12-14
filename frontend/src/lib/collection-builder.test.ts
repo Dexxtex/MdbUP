@@ -3,6 +3,7 @@ import {
   buildCollectionPayload,
   builderProvenanceLabel,
   hasTmdbMapping,
+  providerCoveredMedia,
   resolveDefaultSource,
   type CollectionBuilderInput,
 } from "./collection-builder";
@@ -187,5 +188,46 @@ describe("mapping TMDb manuale", () => {
     expect(hasTmdbMapping(manual, "MOVIE")).toBe(true);
     expect(hasTmdbMapping(manual, "SHOW")).toBe(false);
     expect(hasTmdbMapping({ ...manual, tmdb_provider_id_tv: "9998" } as Provider, "SHOW")).toBe(true);
+  });
+});
+
+describe("copertura media del provider", () => {
+  it("un provider JustWatch solo serie copre solo le serie", () => {
+    const serieOnly = {
+      tmdb_provider_id_movie: null,
+      tmdb_provider_id_tv: null,
+      justwatch_provider_id: "sro",
+      justwatch_movie_covered: false,
+      justwatch_tv_covered: true,
+    } as Provider;
+    expect(providerCoveredMedia(serieOnly)).toEqual({ movie: false, tv: true });
+  });
+
+  it("un provider TMDb solo film copre solo i film", () => {
+    const movieOnly = {
+      tmdb_provider_id_movie: "9999",
+      tmdb_provider_id_tv: null,
+      justwatch_provider_id: null,
+    } as Provider;
+    expect(providerCoveredMedia(movieOnly)).toEqual({ movie: true, tv: false });
+  });
+
+  it("un provider con ID TMDb per entrambi i media copre entrambi i lati", () => {
+    const both = {
+      tmdb_provider_id_movie: "8",
+      tmdb_provider_id_tv: "350",
+    } as Provider;
+    expect(providerCoveredMedia(both)).toEqual({ movie: true, tv: true });
+  });
+
+  it("la copertura unisce le fonti del provider", () => {
+    const mixed = {
+      tmdb_provider_id_movie: "8",
+      tmdb_provider_id_tv: null,
+      justwatch_provider_id: "nfx",
+      justwatch_movie_covered: false,
+      justwatch_tv_covered: true,
+    } as Provider;
+    expect(providerCoveredMedia(mixed)).toEqual({ movie: true, tv: true });
   });
 });

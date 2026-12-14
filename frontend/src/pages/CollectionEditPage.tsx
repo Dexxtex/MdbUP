@@ -27,6 +27,7 @@ import {
   buildCollectionPayload,
   builderProvenanceLabel,
   hasTmdbMapping,
+  providerCoveredMedia,
   resolveDefaultSource,
 } from "../lib/collection-builder";
 import {
@@ -319,6 +320,28 @@ export default function CollectionEditPage() {
     : genreList;
 
   const selectedProvider = providerOptions.find((provider) => provider.id === providerId);
+  const selectedCoverage = selectedProvider
+    ? providerCoveredMedia(selectedProvider)
+    : null;
+  const lockMovie = selectedCoverage !== null && !selectedCoverage.movie;
+  const lockShow = selectedCoverage !== null && !selectedCoverage.tv;
+
+  // Il provider selezionato riconosce il suo tipo media: se copre solo film o
+  // solo serie (il contenuto scelto alla creazione), il tipo segue da sé.
+  // Nella modifica di una collezione esistente vince il suo tipo originale.
+  useEffect(() => {
+    if (isEdit) return;
+    const provider = (providers.data ?? []).find((item) => item.id === providerId);
+    if (!provider) return;
+    const covered = providerCoveredMedia(provider);
+    if (covered.movie === covered.tv) return;
+    const recognized: MediaType = covered.movie ? "MOVIE" : "SHOW";
+    if (mediaType === recognized) return;
+    setMediaType(recognized);
+    // I generi dipendono dal tipo media: il riconoscimento li azzera.
+    setGenreIds([]);
+    setExcludeGenreIds([]);
+  }, [isEdit, providers.data, providerId, mediaType]);
 
   const selectedSources = (collections.data ?? []).filter((item) =>
     sourceCollectionIds.includes(item.id),
@@ -621,7 +644,8 @@ export default function CollectionEditPage() {
                 <ToggleChip
                   testId="media-type-MOVIE"
                   pressed={mediaType === "MOVIE"}
-                  disabled={isEdit}
+                  disabled={isEdit || lockMovie}
+                  title={lockMovie ? "Il provider selezionato copre solo le serie TV" : undefined}
                   onClick={() => {
                     setMediaType("MOVIE");
                     setGenreIds([]);
@@ -636,7 +660,8 @@ export default function CollectionEditPage() {
                 <ToggleChip
                   testId="media-type-SHOW"
                   pressed={mediaType === "SHOW"}
-                  disabled={isEdit}
+                  disabled={isEdit || lockShow}
+                  title={lockShow ? "Il provider selezionato copre solo i film" : undefined}
                   onClick={() => {
                     setMediaType("SHOW");
                     setGenreIds([]);

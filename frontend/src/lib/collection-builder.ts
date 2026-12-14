@@ -1,4 +1,5 @@
 import type { CollectionCreatePayload, Provider } from "../api/types";
+import { hasJustWatchMapping } from "./justwatch";
 import type {
   BuilderSource,
   CollectionKind,
@@ -21,6 +22,25 @@ export function hasTmdbMapping(provider: Provider, mediaType: MediaType): boolea
   const externalId =
     mediaType === "SHOW" ? provider.tmdb_provider_id_tv : provider.tmdb_provider_id_movie;
   return Boolean(externalId);
+}
+
+/**
+ * Copertura media del provider: gli ID TMDb per media e, per JustWatch, il
+ * contenuto scelto alla creazione. Un provider che copre un solo tipo media
+ * fa riconoscere al builder il tipo della collezione.
+ */
+export function providerCoveredMedia(provider: Provider): {
+  movie: boolean;
+  tv: boolean;
+} {
+  return {
+    movie:
+      hasTmdbMapping(provider, "MOVIE") ||
+      (hasJustWatchMapping(provider) && provider.justwatch_movie_covered),
+    tv:
+      hasTmdbMapping(provider, "SHOW") ||
+      (hasJustWatchMapping(provider) && provider.justwatch_tv_covered),
+  };
 }
 
 /** `settings.default_source` può mancare o essere invalido: JustWatch vince. */

@@ -11,6 +11,7 @@ import {
   JUSTWATCH_SNAPSHOT_ID,
   PROVIDER_APPLE_TV,
   PROVIDER_PARAMOUNT_UNMAPPED,
+  PROVIDER_SERIE_ONLY,
   justwatchCollection,
   justwatchPreview,
   mockAppShell,
@@ -334,5 +335,33 @@ test("la matrice provider confronta JustWatch e TMDb e offre le azioni rapide", 
 
   await page.getByTestId("matrix-filter-stale").click();
   await expect(page.getByTestId("provider-matrix")).toBeVisible();
+  expect(api.unmatched).toEqual([]);
+});
+
+test("il builder riconosce il tipo media del provider selezionato", async ({ page }) => {
+  const api = new ApiMock(page);
+  mockAuthenticatedSession(api);
+  mockSources(api);
+  api.json("GET", "/api/providers", {
+    items: [PROVIDER_SERIE_ONLY],
+    total: 1,
+  });
+  api.json("GET", "/api/genres", GENRES);
+  api.on("GET", "/api/collections", () => ({
+    body: { items: [], total: 0 },
+  }));
+  mockAppShell(api);
+  await api.install();
+
+  await page.goto("/app/collections/new");
+  await expect(page.getByTestId("collection-builder")).toBeVisible();
+  await page.getByTestId("builder-source-justwatch").click();
+
+  const providerSelect = page.locator("#collection-provider");
+  await providerSelect.selectOption(PROVIDER_SERIE_ONLY.id);
+
+  // Il tipo media si riconosce da sé: Serie TV premuta, Film disabilitata.
+  await expect(page.getByTestId("media-type-SHOW")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("media-type-MOVIE")).toBeDisabled();
   expect(api.unmatched).toEqual([]);
 });

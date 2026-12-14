@@ -142,6 +142,36 @@ export const PROVIDER_PARAMOUNT_UNMAPPED: Provider = {
   show_collections: 0,
 };
 
+/**
+ * Provider solo JustWatch per serie TV: il contenuto scelto alla creazione
+ * (`justwatch_tv_covered`) deve far riconoscere il tipo media al builder.
+ */
+export const PROVIDER_SERIE_ONLY: Provider = {
+  id: "22222222-2222-4222-8222-222222222225",
+  slug: "serie-only",
+  name: "Serie Only",
+  kind: "FLATRATE",
+  logo_url: null,
+  website_url: null,
+  country_code: "IT",
+  tmdb_provider_id: null,
+  tmdb_provider_id_movie: null,
+  tmdb_provider_id_tv: null,
+  mapping_verified: false,
+  mapping_verified_movie: false,
+  mapping_verified_tv: false,
+  justwatch_provider_id: "sro",
+  justwatch_verified: false,
+  justwatch_movie_verified: false,
+  justwatch_tv_verified: false,
+  justwatch_movie_covered: false,
+  justwatch_tv_covered: true,
+  justwatch_monetization_types: ["FLATRATE"],
+  collections_count: 0,
+  movie_collections: 0,
+  show_collections: 0,
+};
+
 export const GENRES = {
   media_type: "MOVIE",
   items: [
