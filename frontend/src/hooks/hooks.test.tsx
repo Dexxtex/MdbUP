@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiFetch } from "../api/client";
+import { queryKeys } from "../api/query-keys";
 import * as queries from "./queries";
 import * as mutations from "./mutations";
 
@@ -52,6 +53,10 @@ describe("query hooks", () => {
     ["useNotificationChannels", () => queries.useNotificationChannels()],
     ["useSystemStatus", () => queries.useSystemStatus()],
     ["useCredentials", () => queries.useCredentials()],
+    ["useStaticItems", () => queries.useStaticItems("c1")],
+    ["useSourceSearch tmdb", () => queries.useSourceSearch("tmdb", "matrix", "MOVIE")],
+    ["useSourceSearch tvdb", () => queries.useSourceSearch("tvdb", "matrix", "SHOW")],
+    ["useSourceSearch justwatch", () => queries.useSourceSearch("justwatch", "matrix", "")],
   ];
 
   it.each(cases)("%s esegue la query", async (_name, call) => {
@@ -78,6 +83,21 @@ describe("query hooks", () => {
 
   it("disabilita le query senza id", () => {
     const { result } = renderHook(() => queries.useCollection(undefined), { wrapper });
+    expect(result.current.fetchStatus).toBe("idle");
+  });
+
+  it("useStaticItemsMany interroga tutte le collezioni statiche", async () => {
+    apiMock.mockResolvedValue({ items: [], items_count: 0 } as never);
+    const { result } = renderHook(() => queries.useStaticItemsMany(["c1", "c2"]), { wrapper });
+    await waitFor(() => expect(result.current.every((q) => q.isFetched)).toBe(true));
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(apiMock).toHaveBeenCalledWith("/collections/c1/items", expect.anything());
+  });
+
+  it("useSourceSearch resta ferma sotto i 2 caratteri", () => {
+    const { result } = renderHook(() => queries.useSourceSearch("tmdb", "m", "MOVIE"), {
+      wrapper,
+    });
     expect(result.current.fetchStatus).toBe("idle");
   });
 });
@@ -108,6 +128,14 @@ describe("mutation hooks", () => {
     ["useSaveCredential", () => mutations.useSaveCredential("TMDB"), "secret"],
     ["useDeleteCredential", () => mutations.useDeleteCredential("TMDB"), undefined],
     ["useVerifyCredential", () => mutations.useVerifyCredential("TMDB"), undefined],
+    ["useAddStaticItems", () => mutations.useAddStaticItems("c1"), [{ media_type: "MOVIE", tmdb_id: 1 }]],
+    ["useRemoveStaticItems", () => mutations.useRemoveStaticItems("c1"), ["m1"]],
+    ["useReorderStaticItems", () => mutations.useReorderStaticItems("c1"), ["m1"]],
+    [
+      "useAddStaticItemsAny",
+      () => mutations.useAddStaticItemsAny(),
+      { collectionId: "c1", items: [{ media_type: "MOVIE", tmdb_id: 1 }] },
+    ],
   ];
 
   it.each(cases)("%s invalida le query", async (_name, hook, payload) => {
@@ -117,5 +145,91 @@ describe("mutation hooks", () => {
         .mutateAsync(payload);
     });
     expect(apiMock).toHaveBeenCalled();
+  });
+});
+
+
+describe("collezioni statiche: aggiornamenti ottimistici", () => {
+  const seed = {
+    collection_id: "c1",
+    snapshot_id: "s1",
+    items_count: 2,
+    added: 0,
+    skipped: 0,
+    removed: 0,
+    reordered: false,
+    items: [
+      { media_id: "m1", position: 0, title: "Alfa" },
+      { media_id: "m2", position: 1, title: "Beta" },
+    ],
+  };
+
+  function localWrapper() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    client.setQueryData(queryKeys.staticItems("c1"), seed);
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    return { client, Wrapper };
+  }
+
+  it("remove toglie subito dalla cache", async () => {
+    apiMock.mockReset();
+    let resolve!: (value: unknown) => void;
+    apiMock.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }) as never,
+    );
+    const { client, Wrapper } = localWrapper();
+    const { result } = renderHook(() => mutations.useRemoveStaticItems("c1"), {
+      wrapper: Wrapper,
+    });
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = result.current.mutateAsync(["m1"]);
+    });
+    const optimistic = client.getQueryData(queryKeys.staticItems("c1")) as typeof seed;
+    expect(optimistic.items.map((item) => item.media_id)).toEqual(["m2"]);
+    expect(optimistic.items_count).toBe(1);
+    await act(async () => {
+      resolve({ ...seed, items: [seed.items[1]], items_count: 1, removed: 1 });
+      await pending;
+    });
+    expect(apiMock).toHaveBeenCalledWith(
+      "/collections/c1/items",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("reorder applica subito l'ordine richiesto", async () => {
+    apiMock.mockReset();
+    let resolve!: (value: unknown) => void;
+    apiMock.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }) as never,
+    );
+    const { client, Wrapper } = localWrapper();
+    const { result } = renderHook(() => mutations.useReorderStaticItems("c1"), {
+      wrapper: Wrapper,
+    });
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = result.current.mutateAsync(["m2", "m1"]);
+    });
+    const optimistic = client.getQueryData(queryKeys.staticItems("c1")) as typeof seed;
+    expect(optimistic.items.map((item) => item.media_id)).toEqual(["m2", "m1"]);
+    expect(optimistic.items[0].position).toBe(0);
+    await act(async () => {
+      resolve({ ...seed, items: [seed.items[1], seed.items[0]], reordered: true });
+      await pending;
+    });
+    expect(apiMock).toHaveBeenCalledWith(
+      "/collections/c1/items/order",
+      expect.objectContaining({ method: "PUT" }),
+    );
   });
 });
