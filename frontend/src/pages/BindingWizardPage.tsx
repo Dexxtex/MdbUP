@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  useAcquireCollection,
   useCreateBinding,
   useCreatePreview,
   useCreateTarget,
 } from "../hooks/mutations";
+import { isApiError } from "../api/client";
 import { useCountry } from "../app/country-context";
 import { queryKeys } from "../api/query-keys";
 import {
@@ -116,10 +118,21 @@ export default function BindingWizardPage() {
   const createPreview = useCreatePreview();
   const createTarget = useCreateTarget();
   const createBinding = useCreateBinding();
+  const acquireCollection = useAcquireCollection(values.collectionId);
+  // La preview si rifiuta senza uno snapshot valido: dal punto in cui l'errore
+  // compare si può acquisire subito, senza uscire dal wizard.
+  const previewNeedsSnapshot =
+    isApiError(createPreview.error) && createPreview.error.code === "SNAPSHOT_INVALID";
 
   const selectedCollection: Collection | undefined =
     selectedCollectionQuery.data ??
     collections.data?.find((collection) => collection.id === values.collectionId);
+  // Ciò che anteprima e run leggono davvero: il puntatore all'ultimo snapshot
+  // valido, non l'esito dell'ultima acquisizione (che può essere fallita).
+  const validSnapshot =
+    selectedCollection?.last_valid_snapshot ??
+    selectedCollectionQuery.data?.last_valid_snapshot ??
+    null;
   const isJustWatch = isJustWatchSource(selectedCollection?.source_key);
 
   const availableProviders = providers.data ?? [];
@@ -478,11 +491,25 @@ export default function BindingWizardPage() {
                   />
                 </div>
                 <p className="mt-2 text-xs text-ink-muted">
-                  Ultimo snapshot valido:{" "}
-                  {selectedCollectionQuery.data?.latest_snapshot?.is_valid
-                    ? `sì (${formatNumber(selectedCollectionQuery.data.latest_snapshot.items_count)} elementi)`
+                  Snapshot valido per anteprima e sync:{" "}
+                  {validSnapshot
+                    ? `sì (${formatNumber(validSnapshot.items_count)} elementi)`
                     : "non disponibile"}
                 </p>
+                {validSnapshot ? null : (
+                  <div className="mt-3">
+                    <InlineNotice tone="warning">
+                      Senza uno snapshot valido l’anteprima non parte: acquisisci la
+                      collezione dalla sua pagina ("Acquisisci snapshot") e torna qui.{" "}
+                      <Link
+                        className="text-accent underline"
+                        to={`/app/collections/${selectedCollection.id}`}
+                      >
+                        Apri la collezione
+                      </Link>
+                    </InlineNotice>
+                  </div>
+                )}
                 {isJustWatch ? (
                   <div className="mt-3">
                     <InlineNotice tone="warning">{justWatchBindingNotice()}</InlineNotice>
@@ -546,7 +573,30 @@ export default function BindingWizardPage() {
               {values.previewId ? "Ricalcola anteprima" : "Calcola anteprima"}
             </Button>
 
-            {createPreview.isError ? <ErrorState error={createPreview.error} /> : null}
+            {createPreview.isError ? (
+              <div className="space-y-3">
+                <ErrorState error={createPreview.error} />
+                {previewNeedsSnapshot && values.collectionId ? (
+                  <Button
+                    variant="secondary"
+                    busy={acquireCollection.isPending}
+                    onClick={() => void acquireCollection.mutateAsync()}
+                  >
+                    Acquisisci snapshot ora
+                  </Button>
+                ) : null}
+                {acquireCollection.isSuccess ? (
+                  <p className="text-xs text-ink-muted">
+                    Acquisizione avviata (job {acquireCollection.data.job_id}): quando è
+                    finita premi “Ricalcola anteprima”. Lo stato del job resta nella pagina
+                    della collezione.
+                  </p>
+                ) : null}
+                {acquireCollection.isError ? (
+                  <ErrorState error={acquireCollection.error} />
+                ) : null}
+              </div>
+            ) : null}
             {preview.isError ? (
               <ErrorState error={preview.error} onRetry={() => void preview.refetch()} />
             ) : null}

@@ -36,6 +36,9 @@ function renderPicker(groups = GROUPS) {
   const onSelect = vi.fn();
   function Harness() {
     const [query, setQuery] = useState("");
+    // La pagina deriva il nome applicato dalla chiave scelta: qui il genitore
+    // fa lo stesso, così il controllo può mostrare la voce scelta.
+    const [selected, setSelected] = useState<string | undefined>(undefined);
     const visible = groups
       .map((group) => ({
         ...group,
@@ -55,7 +58,11 @@ function renderPicker(groups = GROUPS) {
         value={query}
         onChange={setQuery}
         groups={visible}
-        onSelect={onSelect}
+        selectedLabel={selected}
+        onSelect={(item) => {
+          onSelect(item);
+          setSelected(item.name);
+        }}
       />
     );
   }
@@ -129,5 +136,43 @@ describe("ProviderCatalogPicker", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("dopo la scelta il campo mostra la voce applicata e il filtro riparte", () => {
+    const { input } = renderPicker();
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "dis" } });
+    expect(input.value).toBe("dis");
+
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Disney+" }));
+    expect(input.value).toBe("Disney+");
+
+    // riaprendo, il catalogo è di nuovo intero: il testo era filtro, non scelta
+    fireEvent.click(input);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Netflix",
+      "Disney+",
+      "RaiPlay",
+    ]);
+  });
+
+  it("un campo svuotato a mano resta vuoto, senza far riapparire la voce", () => {
+    const { input } = renderPicker();
+    fireEvent.focus(input);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Netflix" }));
+    expect(input.value).toBe("Netflix");
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("");
+  });
+
+  it("il menu si riapre con un click dopo la scelta", () => {
+    const { input } = renderPicker();
+    fireEvent.focus(input);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Netflix" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    // il focus non è mai uscito dal campo: senza onClick non arriverebbe focus
+    fireEvent.click(input);
+    expect(screen.getByRole("listbox", { name: "Provider disponibili" })).toBeTruthy();
   });
 });

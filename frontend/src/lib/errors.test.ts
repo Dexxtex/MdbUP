@@ -148,6 +148,39 @@ describe("describeApiError", () => {
     );
     expect(presentation.title).toBe("Operazione già in corso");
   });
+
+  it("distingue i 409 che non sono una corsa in corso", () => {
+    const snapshot = describeApiError(
+      apiError({ status: 409, code: "SNAPSHOT_INVALID", category: "CONFLICT" }),
+    );
+    expect(snapshot.title).toBe("Nessuno snapshot valido");
+    expect(snapshot.message).toContain("acquisiscila");
+    expect(snapshot.message).not.toContain("operazione è in corso");
+    expect(snapshot.retryable).toBe(false);
+    expect(snapshot.code).toBe("SNAPSHOT_INVALID");
+
+    const credential = describeApiError(
+      apiError({ status: 409, code: "CREDENTIAL_MISSING", category: "CONFLICT" }),
+    );
+    expect(credential.title).toBe("Credenziale mancante");
+    expect(credential.message).toContain("Impostazioni");
+
+    const media = describeApiError(
+      apiError({ status: 422, code: "MEDIA_TYPE_MISMATCH", category: "VALIDATION" }),
+    );
+    expect(media.title).toBe("Tipo di contenuto diverso");
+  });
+
+  it("lascia riprovare solo le corse vere", () => {
+    const running = describeApiError(
+      apiError({ status: 409, code: "RUN_IN_PROGRESS", category: "CONFLICT", retryable: true }),
+    );
+    expect(running.retryable).toBe(true);
+    const locked = describeApiError(
+      apiError({ status: 409, code: "TARGET_LOCKED", category: "CONFLICT", retryable: true }),
+    );
+    expect(locked.retryable).toBe(false);
+  });
 });
 
 describe("fieldErrors", () => {

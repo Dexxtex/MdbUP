@@ -5,11 +5,77 @@ export interface ErrorPresentation {
   title: string;
   message: string;
   category: ErrorCategory;
+  /** Codice dell'envelope: serve al supporto per distinguere i 409. */
+  code?: string;
   requestId?: string;
   retryAfterS?: number;
   /** `true` quando l'utente può riprovare la stessa richiesta. */
   retryable: boolean;
 }
+
+/**
+ * Cause di conflitto che non sono "riprova tra poco": il testo dice cosa
+ * manca o cosa cambiare, perché con lo stesso 409 il server segnala anche
+ * snapshot assenti, credenziali mancanti e tipi media incompatibili.
+ */
+const KNOWN_PRESENTATIONS: Record<
+  string,
+  { title: string; message: string; retryable?: boolean }
+> = {
+  SNAPSHOT_INVALID: {
+    title: "Nessuno snapshot valido",
+    message:
+      "La collezione non ha uno snapshot valido da usare: acquisiscila dalla sua pagina e riprova. Uno snapshot con elementi non risolti, duplicati o incompleti non è valido.",
+    retryable: false,
+  },
+  CREDENTIAL_MISSING: {
+    title: "Credenziale mancante",
+    message:
+      "Manca la credenziale della fonte remota (MDBList o TMDb): inseriscila in Impostazioni → Credenziali, poi riprova.",
+    retryable: false,
+  },
+  MEDIA_TYPE_MISMATCH: {
+    title: "Tipo di contenuto diverso",
+    message:
+      "La lista MDBList e la collezione non sono dello stesso tipo (film o serie): scegli una lista dello stesso tipo.",
+    retryable: false,
+  },
+  ACQUISITION_ALREADY_RUNNING: {
+    title: "Acquisizione in corso",
+    message:
+      "Un'acquisizione è già in corso per questa collezione: attendi che finisca, poi riprova.",
+    retryable: true,
+  },
+  RUN_IN_PROGRESS: {
+    title: "Run già in preparazione",
+    message:
+      "Un altro run è già in preparazione per questa lista: attendi qualche secondo e riprova.",
+    retryable: true,
+  },
+  TARGET_LOCKED: {
+    title: "Lista già in uso",
+    message:
+      "Un altro binding attivo scrive già su questa lista: disabilitalo oppure scegli un'altra lista.",
+    retryable: false,
+  },
+  BINDING_EXISTS: {
+    title: "Binding già esistente",
+    message:
+      "Esiste già un binding per questa collezione e questa lista: aprilo e modificalo invece di crearne un altro.",
+    retryable: false,
+  },
+  BINDING_DISABLED: {
+    title: "Binding disabilitato",
+    message:
+      "Il binding è disabilitato: abilitalo (serve un dry-run riuscito) prima di eseguire un run reale.",
+    retryable: false,
+  },
+  POLICY_NOT_ACCEPTED: {
+    title: "Policy non accettata",
+    message: "Accetta la policy del binding prima di abilitarlo o di eseguire un run reale.",
+    retryable: false,
+  },
+};
 
 function readNumber(
   details: Record<string, unknown> | undefined,
@@ -23,19 +89,20 @@ function readNumber(
 /**
  * Testi UI derivati dalla categoria: il messaggio grezzo del server non viene
  * mai mostrato (specifica fase 1 §6).
- */
-export function describeApiError(error: unknown): ErrorPresentation {
+ */export function describeApiError(error: unknown): ErrorPresentation {
   if (!isApiError(error)) {
     return {
       title: "Errore imprevisto",
       message: "Si è verificato un errore non gestito. Riprova.",
       category: "INTERNAL",
+      code: undefined,
       retryable: true,
     };
   }
 
   const base = {
     category: error.category,
+    code: error.code,
     requestId: error.requestId,
     retryAfterS: error.retryAfterS,
     retryable: error.retryable,
@@ -129,6 +196,14 @@ export function describeApiError(error: unknown): ErrorPresentation {
           ? `Troppi tentativi di accesso. Riprova tra ${error.retryAfterS} secondi.`
           : "Troppi tentativi di accesso. Riprova più tardi.",
     };
+  }
+
+  // Un 409 non è per forza una corsa in corso: snapshot assente, credenziale
+  // mancante e tipo media diverso arrivano con lo stesso status. Il testo segue
+  // il codice, così l'utente sa cosa fare invece di leggere "attendi e riprova".
+  const known = KNOWN_PRESENTATIONS[error.code];
+  if (known) {
+    return { ...base, ...known, retryable: known.retryable ?? error.retryable };
   }
 
   switch (error.category) {

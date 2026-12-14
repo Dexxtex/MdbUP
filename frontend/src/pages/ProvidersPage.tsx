@@ -521,6 +521,13 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
     if (candidate) applyCandidate(candidate);
   };
 
+  // Nome della voce applicata: il selettore lo mostra a menu chiuso, così la
+  // scelta resta leggibile nel controllo che l'ha fatta.
+  const selectedCandidate = useMemo(
+    () => allCandidates.find((candidate) => candidate.key === candidateKey) ?? null,
+    [allCandidates, candidateKey],
+  );
+
   const applyCandidate = (candidate: ProviderCandidate) => {
     setPayload({
       slug: candidate.suggested_slug,
@@ -663,6 +670,7 @@ function CreateProviderCard({ country, onClose }: { country: string; onClose: ()
             value={catalogQuery}
             onChange={setCatalogQuery}
             groups={groupedCandidates}
+            selectedLabel={selectedCandidate?.name}
             onSelect={(candidate) => chooseCandidate(candidate.key)}
           />
         </Field>

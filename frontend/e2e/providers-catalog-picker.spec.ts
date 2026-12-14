@@ -159,10 +159,14 @@ test("la scelta dal catalogo è una cascata: fonte, contenuto, provider", async 
   // il candidato scelto arriva da TMDb: "Solo film" perché manca l'ID serie
   await listbox.getByRole("group", { name: "Solo film" }).getByRole("option").first().click();
 
-  // la scelta compila l'identità del provider
+  // la scelta compila l'identità del provider e si vede nel selettore
   await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("disney-plus");
   await expect(page.getByRole("button", { name: "Crea provider" })).toBeEnabled();
   await expect(page.getByLabel("Nome del provider")).toHaveValue("Disney+");
+  await expect(picker).toHaveValue("Disney+");
+  // il campo era già focalizzato: il click deve riaprire il menu da solo
+  await picker.click();
+  await expect(listbox.getByRole("option")).toHaveCount(2);
 
   // cambio contenuto: Serie TV lascia solo i provider con ID serie
   await serieChip.click();
@@ -196,6 +200,7 @@ test("la scelta dal catalogo è una cascata: fonte, contenuto, provider", async 
   await picker.click();
   await listbox.getByRole("option", { name: "Serie Channel (pacchetto)" }).click();
   await expect(page.getByLabel("Identificativo (slug)")).toHaveValue("serie-channel");
+  await expect(picker).toHaveValue("Serie Channel (pacchetto)");
 
   // 4. tipo di abbonamento: solo i package con quelle offerte osservate
   await filmChip.click();

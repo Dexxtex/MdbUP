@@ -73,9 +73,19 @@ export function ErrorState({
         {presentation.title}
       </p>
       <p className="mt-1 text-ink">{presentation.message}</p>
-      {presentation.requestId ? (
+      {presentation.requestId || presentation.code ? (
         <p className="mt-1 text-xs text-ink-muted">
-          Codice richiesta: <code className="font-mono">{presentation.requestId}</code>
+          {presentation.code ? (
+            <>
+              Codice: <code className="font-mono">{presentation.code}</code>
+            </>
+          ) : null}
+          {presentation.code && presentation.requestId ? " · " : null}
+          {presentation.requestId ? (
+            <>
+              Codice richiesta: <code className="font-mono">{presentation.requestId}</code>
+            </>
+          ) : null}
         </p>
       ) : null}
       {onRetry && presentation.retryable ? (
