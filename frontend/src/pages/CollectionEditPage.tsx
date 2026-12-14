@@ -1,29 +1,36 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useCreateCollection, useCreatePreview, useStartRun, useUpdateCollection } from "../hooks/mutations";
 import {
-  useCreateCollection,
-  useUpdateCollection,
-} from "../hooks/mutations";
-import {
+  useBindings,
   useCollection,
   useCollections,
   useGenres,
   useJustWatchGenres,
+  usePreview,
   useProviders,
   useSettings,
+  useSnapshotItems,
 } from "../hooks/queries";
 import type {
+  Binding,
   BuilderSource,
   Collection,
   CollectionKind,
   CombineMode,
   MediaType,
   OfferType,
+  Preview,
+  SnapshotItem,
 } from "../api/types";
 import { useCountry } from "../app/country-context";
 import { CollectionSourceBadge } from "../components/ui/badges";
-import { SnapshotStatusPill } from "../components/ui/status-pill";
-import { collectionProviderName } from "../lib/collections";
+import { SnapshotStatusPill, StatusPill } from "../components/ui/status-pill";
+import { Drawer } from "../components/ui/drawer";
+import {
+  collectionProviderName,
+  bindingScheduleLabel,
+} from "../lib/collections";
 import {
   buildCollectionPayload,
   builderProvenanceLabel,
@@ -37,19 +44,25 @@ import {
   isJustWatchSource,
   justWatchBindingNotice,
 } from "../lib/justwatch";
+import { countryName } from "../lib/countries";
 import { formatNumber } from "../lib/format";
 import { ErrorState, InlineNotice, TableSkeleton } from "../components/ui/feedback";
 import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Field,
   Input,
   PageHeader,
+  RangeSlider,
+  SectionLabel,
   Select,
+  Switch,
   Textarea,
   ToggleChip,
 } from "../components/ui/primitives";
+import { CountrySelect } from "../components/ui/country-select";
 import { IconArrowRight, IconFilter, IconLayers, IconSearch } from "../components/ui/icons";
 
 const KIND_LABELS: Record<CollectionKind, string> = {
@@ -134,41 +147,129 @@ function isFullCatalog(collection: Collection): boolean {
   return collection.kind === "CATALOG" && !collection.filters?.with_genres;
 }
 
-function BuilderSection({
-  step,
-  title,
-  description,
+/* ------------------------------------------------------------------ */
+/* Etichette delle chiavi del piano (`MOVIE:tmdb:603`)                 */
+/* ------------------------------------------------------------------ */
+
+interface PreviewEntry {
+  label: string;
+  media: string;
+  idType: string;
+  value: string;
+}
+
+function parsePreviewLabel(label: string): PreviewEntry {
+  const [mediaType = "", idType = "", ...rest] = label.split(":");
+  const value = rest.join(":");
+  return {
+    label,
+    media: mediaType === "SHOW" ? "Serie" : mediaType === "MOVIE" ? "Film" : mediaType,
+    idType:
+      idType === "tmdb" ? "TMDb" : idType === "imdb" ? "IMDb" : idType === "tvdb" ? "TVDB" : idType,
+    value,
+  };
+}
+
+function previewListItems(preview: Preview | undefined, key: string): string[] {
+  const lists = preview?.lists as Record<string, unknown> | undefined;
+  const value = lists?.[key];
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+function snapshotKeyByLabel(item: SnapshotItem): string[] {
+  const keys: string[] = [];
+  if (item.tmdb_id != null) keys.push(`${item.media_type ?? "MOVIE"}:tmdb:${item.tmdb_id}`);
+  if (item.imdb_id) keys.push(`${item.media_type ?? "MOVIE"}:imdb:${item.imdb_id}`);
+  if (item.tvdb_id != null) keys.push(`${item.media_type ?? "SHOW"}:tvdb:${item.tvdb_id}`);
+  return keys;
+}
+
+/* ------------------------------------------------------------------ */
+/* Piccoli componenti della vista                                      */
+/* ------------------------------------------------------------------ */
+
+function CriteriaRow({
+  label,
   children,
+  hint,
 }: {
-  step: number;
-  title: string;
-  description?: string;
+  label: string;
   children: ReactNode;
+  hint?: string;
 }) {
   return (
-    <section className="rounded-xl border border-line bg-surface p-4 sm:p-5">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold tabular-nums text-accent">
-          {step}
-        </span>
-        <div>
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
-          {description ? <p className="text-xs text-ink-muted">{description}</p> : null}
-        </div>
+    <div className="flex flex-col gap-2 border-b border-line/60 py-3 last:border-0 sm:flex-row sm:items-center sm:gap-4">
+      <div className="w-44 shrink-0">
+        <p className="text-[0.78rem] font-medium text-ink">{label}</p>
+        {hint ? <p className="mt-0.5 text-[0.68rem] text-ink-faint">{hint}</p> : null}
       </div>
-      {children}
-    </section>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>
+    </div>
   );
 }
 
 function PreviewRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-line/70 py-2 last:border-0">
-      <dt className="text-xs text-ink-faint">{label}</dt>
-      <dd className="text-right text-xs font-medium text-ink">{value}</dd>
+    <div className="flex items-start justify-between gap-3 border-b border-line/60 py-2 last:border-0">
+      <dt className="text-[0.7rem] text-ink-faint">{label}</dt>
+      <dd className="text-right text-[0.72rem] font-medium text-ink">{value}</dd>
     </div>
   );
 }
+
+function PreviewEntryRow({
+  entry,
+  direction,
+  snapshotByKey,
+}: {
+  entry: PreviewEntry;
+  direction: "add" | "remove";
+  snapshotByKey: Map<string, SnapshotItem>;
+}) {
+  const snapshot = snapshotByKey.get(entry.label);
+  const title = snapshot?.title ?? null;
+  const year = snapshot?.release_year ?? null;
+  return (
+    <li
+      className={`flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+        direction === "add"
+          ? "border-success/25 bg-success-soft/40 text-success"
+          : "border-danger/25 bg-danger-soft/40 text-danger"
+      }`}
+    >
+      <span aria-hidden="true" className="font-semibold">
+        {direction === "add" ? "+" : "−"}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {title ?? entry.value}
+        {year ? <span className="ml-1 font-normal text-ink-muted">{year}</span> : null}
+      </span>
+      <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5 font-mono text-[0.62rem] text-ink-muted">
+        {entry.media} · {entry.idType} {entry.value}
+      </span>
+    </li>
+  );
+}
+
+function EvaluationStatus({
+  text,
+  tone,
+}: {
+  text: string;
+  tone: "success" | "neutral" | "warning" | "danger";
+}) {
+  return (
+    <StatusPill
+      label={text}
+      tone={tone === "success" ? "success" : tone === "warning" ? "warning" : tone === "danger" ? "danger" : "neutral"}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pagina                                                              */
+/* ------------------------------------------------------------------ */
 
 export default function CollectionEditPage() {
   const { collectionId } = useParams<{ collectionId: string }>();
@@ -190,16 +291,16 @@ export default function CollectionEditPage() {
       : initialSource === "static"
         ? "STATIC"
         : "CATALOG";
-  const initialMedia: MediaType =
-    searchParams.get("media_type") === "SHOW" ? "SHOW" : "MOVIE";
+  const initialMedia: MediaType = searchParams.get("media_type") === "SHOW" ? "SHOW" : "MOVIE";
+  const { country, setCountry } = useCountry();
   const collection = useCollection(collectionId);
-  const { country } = useCountry();
-  // Modificando una collezione esistente conta il SUO paese: il contesto
-  // globale serve solo quando si crea una collezione nuova.
   const providers = useProviders(collection.data?.country_code ?? country);
   const settings = useSettings();
   const create = useCreateCollection();
   const update = useUpdateCollection(collectionId ?? "");
+  const bindings = useBindings();
+  const createPreview = useCreatePreview();
+  const startRun = useStartRun();
   const navigate = useNavigate();
 
   const [sourceKey, setSourceKey] = useState<BuilderSource>(initialSource);
@@ -225,7 +326,6 @@ export default function CollectionEditPage() {
   const [minVoteCount, setMinVoteCount] = useState("");
   const [yearFrom, setYearFrom] = useState("");
   const [yearTo, setYearTo] = useState("");
-  // Categorie JustWatch: short name canonici, elenco letto dall'endpoint.
   const [jwGenres, setJwGenres] = useState<string[]>([]);
   const [jwGenreQuery, setJwGenreQuery] = useState("");
   const [originalLanguage, setOriginalLanguage] = useState("");
@@ -234,6 +334,24 @@ export default function CollectionEditPage() {
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [genreQuery, setGenreQuery] = useState("");
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+
+  const preview = usePreview(previewId ?? undefined);
+  // I titoli dello snapshot arricchiscono le chiavi del piano (TMDb/IMDb).
+  const snapshotLookup = useSnapshotItems(
+    preview.data?.snapshot_id ? preview.data.snapshot_id : undefined,
+    200,
+  );
+
+  const snapshotByKey = useMemo(() => {
+    const map = new Map<string, SnapshotItem>();
+    for (const item of snapshotLookup.data?.items ?? []) {
+      for (const key of snapshotKeyByLabel(item)) map.set(key, item);
+    }
+    return map;
+  }, [snapshotLookup.data]);
+
 
   const defaultSource = resolveDefaultSource(settings.data?.default_source);
   const isCombined = sourceKey === "combined";
@@ -245,10 +363,7 @@ export default function CollectionEditPage() {
   }, [defaultSource, isEdit, sourceTouched, settings.isSuccess]);
 
   const genres = useGenres(mediaType);
-  // Le categorie servono solo al catalogo: novità, in arrivo e classifiche non le accettano.
-  const justwatchGenres = useJustWatchGenres(
-    sourceKey === "justwatch" && kind === "CATALOG",
-  );
+  const justwatchGenres = useJustWatchGenres(sourceKey === "justwatch" && kind === "CATALOG");
   const collections = useCollections({
     providerId: kind === "CUSTOM_FILTER" || isCombined ? "" : providerId,
     mediaType,
@@ -262,12 +377,9 @@ export default function CollectionEditPage() {
     const data = collection.data;
     if (!data) return;
     setSourceKey(
-      data.source_key === "justwatch"
-        ? "justwatch"
-        : data.source_key === "combined"
-          ? "combined"
-          : "tmdb",
+      data.source_key === "justwatch" ? "justwatch" : data.source_key === "combined" ? "combined" : "tmdb",
     );
+    if (data.source_key === "static") setSourceKey("static");
     setSourceTouched(true);
     setProviderId(data.provider_id ?? "");
     setMediaType(data.media_type);
@@ -288,9 +400,7 @@ export default function CollectionEditPage() {
         ? data.filters.source_collection_ids.map(String)
         : [],
     );
-    setCombineMode(
-      data.filters?.combine_mode === "INTERSECTION" ? "INTERSECTION" : "UNION",
-    );
+    setCombineMode(data.filters?.combine_mode === "INTERSECTION" ? "INTERSECTION" : "UNION");
     setSharedSnapshotId(String(data.filters?.shared_snapshot_collection_id ?? ""));
     setExcludeGenreIds(
       String(data.filters?.exclude_genres ?? "")
@@ -302,9 +412,7 @@ export default function CollectionEditPage() {
     setMinVoteCount(String(data.filters?.min_vote_count ?? ""));
     setYearFrom(String(data.filters?.year_from ?? ""));
     setYearTo(String(data.filters?.year_to ?? ""));
-    setJwGenres(
-      Array.isArray(data.filters?.genres) ? data.filters.genres.map(String) : [],
-    );
+    setJwGenres(Array.isArray(data.filters?.genres) ? data.filters.genres.map(String) : []);
     setOriginalLanguage(String(data.filters?.original_language ?? ""));
     setLocalSortBy(String(data.filters?.sort_by ?? "vote_average.desc"));
     setWindowDays(String(data.filters?.window_days ?? 14));
@@ -315,12 +423,10 @@ export default function CollectionEditPage() {
     () => (providers.data ?? []).filter((provider) => hasTmdbMapping(provider, mediaType)),
     [providers.data, mediaType],
   );
-
   const justwatchProviders = useMemo(
     () => (providers.data ?? []).filter((provider) => hasJustWatchMapping(provider)),
     [providers.data],
   );
-
   const providerOptions = isCombined
     ? (providers.data ?? [])
     : sourceKey === "justwatch"
@@ -328,9 +434,7 @@ export default function CollectionEditPage() {
       : tmdbProviders.length > 0
         ? tmdbProviders
         : (providers.data ?? []);
-
   const isJustWatch = isJustWatchSource(sourceKey);
-
   const genreList = useMemo(() => genres.data?.items ?? [], [genres.data]);
   const genreName = useMemo(() => {
     const map = new Map<number, string>();
@@ -338,21 +442,18 @@ export default function CollectionEditPage() {
     return map;
   }, [genreList]);
   const visibleGenres = genreQuery.trim()
-    ? genreList.filter((genre) =>
-        genre.name.toLowerCase().includes(genreQuery.trim().toLowerCase()),
-      )
+    ? genreList.filter((genre) => genre.name.toLowerCase().includes(genreQuery.trim().toLowerCase()))
     : genreList;
-
   const selectedProvider = providerOptions.find((provider) => provider.id === providerId);
-  const selectedCoverage = selectedProvider
-    ? providerCoveredMedia(selectedProvider)
-    : null;
+  const selectedCoverage = selectedProvider ? providerCoveredMedia(selectedProvider) : null;
   const lockMovie = selectedCoverage !== null && !selectedCoverage.movie;
   const lockShow = selectedCoverage !== null && !selectedCoverage.tv;
+  const selectedSources = (collections.data ?? []).filter((item) =>
+    sourceCollectionIds.includes(item.id),
+  );
+  const sourceCollectionOptions = (collections.data ?? []).filter((item) => item.id !== collectionId);
 
-  // Il provider selezionato riconosce il suo tipo media: se copre solo film o
-  // solo serie (il contenuto scelto alla creazione), il tipo segue da sé.
-  // Nella modifica di una collezione esistente vince il suo tipo originale.
+  // Il provider riconosce il proprio tipo media (solo film o solo serie).
   useEffect(() => {
     if (isEdit) return;
     const provider = (providers.data ?? []).find((item) => item.id === providerId);
@@ -362,22 +463,57 @@ export default function CollectionEditPage() {
     const recognized: MediaType = covered.movie ? "MOVIE" : "SHOW";
     if (mediaType === recognized) return;
     setMediaType(recognized);
-    // I generi dipendono dal tipo media: il riconoscimento li azzera.
     setGenreIds([]);
     setExcludeGenreIds([]);
   }, [isEdit, providers.data, providerId, mediaType]);
 
-  const selectedSources = (collections.data ?? []).filter((item) =>
-    sourceCollectionIds.includes(item.id),
+  const matchingBinding: Binding | undefined = useMemo(
+    () => (bindings.data ?? []).find((binding) => binding.collection_id === collectionId),
+    [bindings.data, collectionId],
   );
-  const sourceCollectionOptions = (collections.data ?? []).filter(
-    (item) => item.id !== collectionId,
+  const snapshotAvailable = Boolean(
+    collection.data?.last_valid_snapshot ?? collection.data?.latest_snapshot?.is_valid,
   );
+
+  // Valutazione live: in modifica si calcola un piano source-only (o il diff del
+  // binding) appena la collezione e lo snapshot sono disponibili. In creazione
+  // non esiste ancora un id: la card lo dice invece di inventare un numero.
+  const startedFor = useRef<string | null>(null);
+  const runEvaluation = () => {
+    if (!collectionId || !collection.data || !snapshotAvailable) return;
+    const payload = matchingBinding
+      ? {
+          collection_id: collectionId,
+          target_id: matchingBinding.target_id,
+          mode: matchingBinding.mode,
+          thresholds: {
+            max_removal_pct: matchingBinding.max_removal_pct,
+            max_removal_abs: matchingBinding.max_removal_abs,
+          },
+        }
+      : { collection_id: collectionId };
+    createPreview
+      .mutateAsync(payload)
+      .then((accepted) => setPreviewId(accepted.preview_id))
+      .catch(() => undefined);
+  };
+
+  useEffect(() => {
+    if (!isEdit || !collectionId || !collection.data || !snapshotAvailable || bindings.isPending) {
+      return;
+    }
+    const key = `${collectionId}:${matchingBinding?.id ?? "source"}`;
+    if (startedFor.current === key) return;
+    startedFor.current = key;
+    runEvaluation();
+    // Il ricalcolo dipende da collezione e binding: i mutanti sono stabili.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit, collectionId, collection.data, snapshotAvailable, matchingBinding?.id, bindings.isPending]);
 
   if (isEdit && collection.isPending) {
     return (
       <>
-        <PageHeader title="Modifica collezione" />
+        <PageHeader eyebrow="Collezioni dinamiche" title="Modifica collezione" />
         <TableSkeleton rows={4} />
       </>
     );
@@ -385,7 +521,7 @@ export default function CollectionEditPage() {
   if (isEdit && collection.isError) {
     return (
       <>
-        <PageHeader title="Modifica collezione" />
+        <PageHeader eyebrow="Collezioni dinamiche" title="Modifica collezione" />
         <ErrorState error={collection.error} onRetry={() => void collection.refetch()} />
       </>
     );
@@ -401,14 +537,10 @@ export default function CollectionEditPage() {
       const selected = (collections.data ?? []).filter((item) =>
         sourceCollectionIds.includes(item.id),
       );
-      const hasJustWatch = selected.some((item) =>
-        isJustWatchSource(item.source_key),
-      );
+      const hasJustWatch = selected.some((item) => isJustWatchSource(item.source_key));
       const hasTmdb = selected.some((item) => item.source_key === "tmdb");
       if (sourceCollectionIds.length < 2 || !hasJustWatch || !hasTmdb) {
-        setFormError(
-          "Seleziona almeno una collezione JustWatch e una TMDb per la combinata locale.",
-        );
+        setFormError("Seleziona almeno una collezione JustWatch e una TMDb per la combinata locale.");
         return;
       }
     }
@@ -479,43 +611,93 @@ export default function CollectionEditPage() {
     }
   };
 
+  const sourceNotice = isStatic
+    ? "Una collezione statica è una lista curata a mano: nessun provider e nessuna acquisizione. I titoli si aggiungono da Esplora Sorgenti."
+    : isCombined
+      ? "La combinata locale fonde o interseca gli snapshot JustWatch e TMDb già acquisiti."
+      : isJustWatch
+        ? "JustWatch usa il package JustWatch configurato sul provider, verificato o manuale; film e serie restano separati."
+        : "Il provider determina il catalogo TMDb; film e serie restano separati.";
+
+  /* ----------------------------- valutazione live ----------------------------- */
+
+  const previewCounts = preview.data?.counts ?? null;
+  const previewState = createPreview.isPending || (previewId && preview.isPending)
+    ? "loading"
+    : preview.data?.state ?? null;
+  const liveCount = previewCounts
+    ? matchingBinding
+      ? previewCounts.to_add + previewCounts.unchanged
+      : previewCounts.to_add
+    : null;
+  const evaluationMessage = !isEdit
+    ? "Salva la collezione per valutare i titoli corrispondenti."
+    : !snapshotAvailable
+      ? "Nessuno snapshot valido: acquisisci la collezione per la valutazione live."
+      : createPreview.isError
+        ? "Valutazione non disponibile: controlla il messaggio qui sotto."
+        : previewId && !preview.data
+          ? "Calcolo della valutazione live in corso…"
+          : preview.data
+            ? "Valutazione calcolata sull'ultimo snapshot valido."
+            : "La valutazione parte automaticamente quando lo snapshot è disponibile.";
+
+  const liveEntries = preview.data
+    ? [
+        ...previewListItems(preview.data, "to_add").map((label) => ({
+          direction: "add" as const,
+          entry: parsePreviewLabel(label),
+        })),
+        ...previewListItems(preview.data, "to_remove").map((label) => ({
+          direction: "remove" as const,
+          entry: parsePreviewLabel(label),
+        })),
+      ]
+    : [];
+
+  const bindingTone =
+    matchingBinding && !matchingBinding.enabled
+      ? { label: "In pausa", tone: "neutral" as const }
+      : (previewCounts?.to_add ?? 0) + (previewCounts?.to_remove ?? 0) > 0
+        ? { label: "Modifiche locali in sospeso", tone: "warning" as const }
+        : { label: "Sincronizzato", tone: "success" as const };
+
+  const runBinding = async (dryRun: boolean) => {
+    if (!matchingBinding) return;
+    try {
+      const result = await startRun.mutateAsync({ bindingId: matchingBinding.id, dryRun });
+      navigate(`/app/runs/${result.run_id}`);
+    } catch {
+      // L'errore è mostrato sotto la card.
+    }
+  };
+
   return (
     <>
       <PageHeader
-        eyebrow="Costruttore"
-        title={isEdit ? "Modifica collezione" : "Nuova collezione"}
-        description="Provider, tipo media, generi e filtri locali: l'anteprima a destra si aggiorna mentre scegli."
+        eyebrow={isEdit ? "Collezioni dinamiche" : "Nuova regola"}
+        title={isEdit ? name || "Regola di generazione dinamica" : "Nuova collezione dinamica"}
+        description="Regola, valutazione live e target MDBList nello stesso workspace: l'anteprima del diff si aggiorna con la regola."
         actions={
-          <Link
-            to="/app/collections"
-            className="inline-flex min-h-11 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-muted"
-          >
-            Annulla
-          </Link>
+          <>
+            <Link
+              to="/app/collections"
+              className="inline-flex min-h-10 items-center rounded-lg border border-line bg-surface-elevated px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
+            >
+              Annulla
+            </Link>
+          </>
         }
       />
 
-      {create.isError ? (
-        <div className="mb-4">
-          <ErrorState error={create.error} />
-        </div>
-      ) : null}
-      {update.isError ? (
-        <div className="mb-4">
-          <ErrorState error={update.error} />
-        </div>
-      ) : null}
-      {formError ? (
-        <div className="mb-4">
-          <InlineNotice tone="danger">{formError}</InlineNotice>
-        </div>
-      ) : null}
-
+      {create.isError ? <div className="mb-4"><ErrorState error={create.error} /></div> : null}
+      {update.isError ? <div className="mb-4"><ErrorState error={update.error} /></div> : null}
+      {formError ? <div className="mb-4"><InlineNotice tone="danger">{formError}</InlineNotice></div> : null}
       {isStatic ? (
         <div className="mb-4">
           <InlineNotice tone="info">
-            I titoli di una collezione statica si gestiscono dalla pagina della collezione
-            (aggiungi, rimuovi, riordina).{isEdit && collectionId ? (
+            I titoli di una collezione statica si gestiscono dalla pagina della collezione (aggiungi,
+            rimuovi, riordina).{isEdit && collectionId ? (
               <>
                 {" "}
                 <Link className="font-medium text-accent underline" to={`/app/collections/${collectionId}`}>
@@ -529,618 +711,768 @@ export default function CollectionEditPage() {
 
       <div
         data-testid="collection-builder"
-        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
+        className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]"
       >
-        <div className="space-y-4">
-          <BuilderSection
-            step={1}
-            title="Provider e tipo di contenuto"
-            description={
-              isStatic
-                ? "Una collezione statica è una lista curata a mano: nessun provider e nessuna acquisizione. I titoli si aggiungono da Esplora Sorgenti."
-                : isCombined
-                ? "La combinata locale fonde o interseca gli snapshot JustWatch e TMDb già acquisiti."
-                : isJustWatch
-                  ? "JustWatch usa il package JustWatch configurato sul provider, verificato o manuale; film e serie restano separati."
-                  : "Il provider determina il catalogo TMDb; film e serie restano separati."
-            }
-          >
-            <div className="mb-4">
-              <p className="mb-2 text-xs font-medium text-ink-muted">Fonte</p>
-              <div
-                role="radiogroup"
-                aria-label="Fonte della collezione"
-                className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
-              >
-                {SOURCE_OPTIONS.map((option) => {
-                  const selected = sourceKey === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={isEdit}
-                      data-testid={`builder-source-${option.value}`}
-                      onClick={() => {
-                        setSourceTouched(true);
-                        setSourceKey(option.value);
-                        setProviderId("");
-                        setKind(
-                          option.value === "combined"
-                            ? "CUSTOM_FILTER"
-                            : option.value === "static"
-                              ? "STATIC"
-                              : "CATALOG",
-                        );
-                        setGenreIds([]);
-                        setExcludeGenreIds([]);
-                        setSourceCollectionId("");
-                        setSourceCollectionIds([]);
-                        setSharedSnapshotId("");
-                        setMonetization("FLATRATE");
-                      }}
-                      className={`flex min-h-20 flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                        selected
-                          ? "border-accent bg-accent-soft"
-                          : "border-line bg-surface hover:border-line-strong"
-                      }`}
-                    >
-                      <span className="flex w-full items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-ink">{option.label}</span>
-                        {defaultSource === option.value ? (
-                          <span className="rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[0.65rem] font-semibold text-accent">
-                            Predefinito
+        {/* ------------------------------ colonna sinistra ------------------------------ */}
+        <div className="space-y-5">
+          <Card className="overflow-hidden p-0">
+            <div className="border-b border-line bg-surface-elevated/40 px-5 py-4">
+              <h2 className="text-lg font-semibold tracking-tight text-ink">
+                Regola di Generazione Dinamica
+                <span className="ml-1.5 text-sm font-normal text-ink-muted">(Query Builder)</span>
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Costruisci criteri di inclusione automatica per la collezione.
+              </p>
+            </div>
+
+            <div className="space-y-6 p-5">
+              <section>
+                <SectionLabel as="h3" className="mb-3">
+                  Sorgenti &amp; Provider
+                </SectionLabel>
+                <div
+                  role="radiogroup"
+                  aria-label="Fonte della collezione"
+                  className="grid gap-2 sm:grid-cols-2"
+                >
+                  {SOURCE_OPTIONS.map((option) => {
+                    const selected = sourceKey === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={isEdit}
+                        data-testid={`builder-source-${option.value}`}
+                        title={option.description}
+                        onClick={() => {
+                          setSourceTouched(true);
+                          setSourceKey(option.value);
+                          setProviderId("");
+                          setKind(
+                            option.value === "combined"
+                              ? "CUSTOM_FILTER"
+                              : option.value === "static"
+                                ? "STATIC"
+                                : "CATALOG",
+                          );
+                          setGenreIds([]);
+                          setExcludeGenreIds([]);
+                          setSourceCollectionId("");
+                          setSourceCollectionIds([]);
+                          setSharedSnapshotId("");
+                          setMonetization("FLATRATE");
+                        }}
+                        className={`flex min-h-14 items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          selected
+                            ? "border-accent/60 bg-accent-soft text-accent ring-1 ring-accent/40"
+                            : "border-line bg-surface-inset text-ink hover:border-line-strong"
+                        }`}
+                      >
+                        <span className="text-sm font-semibold">{option.label}</span>
+                        {defaultSource === option.value && !isEdit ? (
+                          <span className="ml-auto rounded-full border border-accent/40 bg-surface px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-wide text-accent">
+                            default
                           </span>
                         ) : null}
-                      </span>
-                      <span className="text-xs text-ink-muted">{option.description}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {isEdit ? (
-                <p className="mt-1 text-xs text-ink-muted">
-                  La fonte di una collezione esistente non è modificabile.
-                </p>
-              ) : null}
-            </div>
-
-            {isJustWatch ? (
-              <div className="mb-4">
-                <InlineNotice tone="info">
-                  JustWatch è un aggregatore: niente date di aggiunta, niente Sync MDBList
-                  automatica. {justWatchBindingNotice()}
-                </InlineNotice>
-              </div>
-            ) : null}
-            {isCombined ? (
-              <div className="mb-4">
-                <InlineNotice tone="info">
-                  La combinata locale usa solo snapshot già acquisiti: nessuna chiamata
-                  aggiuntiva a JustWatch o TMDb.
-                </InlineNotice>
-              </div>
-            ) : null}
-
-            {!isStatic ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                id="collection-provider"
-                label="Provider"
-                hint={
-                  isCombined
-                    ? "Facoltativo: il provider principale può essere derivato dalle sorgenti."
-                    : isJustWatch
-                      ? providerOptions.length === 0
-                        ? "Nessun provider con package JustWatch configurato."
-                        : `${formatNumber(justwatchProviders.length)} provider con package JustWatch configurato (verificato o manuale) in IT.`
-                      : undefined
-                }
-              >
-                <Select
-                  id="collection-provider"
-                  value={providerId}
-                  disabled={isEdit || (!isJustWatch && !isCombined && kind === "CUSTOM_FILTER")}
-                  onChange={(event) => {
-                    setProviderId(event.target.value);
-                    setSourceCollectionId("");
-                    setSourceCollectionIds([]);
-                    setSharedSnapshotId("");
-                    setMonetization("FLATRATE");
-                  }}
-                >
-                  <option value="">Seleziona…</option>
-                  {providerOptions.map((provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-
-              <Field id="collection-kind" label="Costruzione">
-                <Select
-                  id="collection-kind"
-                  value={kind}
-                  disabled={isEdit}
-                  onChange={(event) => setKind(event.target.value as CollectionKind)}
-                >
-                  {isCombined ? (
-                    <option value="CUSTOM_FILTER">Combinata locale (JustWatch + TMDb)</option>
-                  ) : isJustWatch ? (
-                    <>
-                      <option value="CATALOG">Catalogo</option>
-                      <option value="RECENTLY_ADDED">Novità</option>
-                      <option value="UPCOMING">In arrivo</option>
-                      <option value="CHART">Classifica</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value="CATALOG">Catalogo / genere</option>
-                      <option value="RECENTLY_ADDED">Appena rilevati (storico)</option>
-                      <option value="CUSTOM_FILTER">Combinata multi-provider</option>
-                    </>
-                  )}
-                </Select>
-              </Field>
-            </div>
-            ) : null}
-
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-medium text-ink-muted">Tipo media</p>
-              <div className="flex flex-wrap gap-2">
-                <ToggleChip
-                  testId="media-type-MOVIE"
-                  pressed={mediaType === "MOVIE"}
-                  disabled={isEdit || lockMovie || (isStatic && isEdit)}
-                  title={lockMovie ? "Il provider selezionato copre solo le serie TV" : undefined}
-                  onClick={() => {
-                    setMediaType("MOVIE");
-                    setGenreIds([]);
-                    setExcludeGenreIds([]);
-                    setSourceCollectionId("");
-                    setSourceCollectionIds([]);
-                    setSharedSnapshotId("");
-                  }}
-                >
-                  Film
-                </ToggleChip>
-                <ToggleChip
-                  testId="media-type-SHOW"
-                  pressed={mediaType === "SHOW"}
-                  disabled={isEdit || lockShow}
-                  title={lockShow ? "Il provider selezionato copre solo i film" : undefined}
-                  onClick={() => {
-                    setMediaType("SHOW");
-                    setGenreIds([]);
-                    setExcludeGenreIds([]);
-                    setSourceCollectionId("");
-                    setSourceCollectionIds([]);
-                    setSharedSnapshotId("");
-                  }}
-                >
-                  Serie TV
-                </ToggleChip>
-              </div>
-            </div>
-          </BuilderSection>
-
-          {sourceKey === "tmdb" ? (
-          <BuilderSection
-            step={2}
-            title="Generi TMDb"
-            description="Nessuna selezione = catalogo completo del provider."
-          >
-            <div className="relative mb-3">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
-                <IconSearch />
-              </span>
-              <Input
-                value={genreQuery}
-                onChange={(event) => setGenreQuery(event.target.value)}
-                placeholder="Cerca un genere…"
-                aria-label="Cerca un genere TMDb"
-                className="pl-9"
-              />
-            </div>
-            {genres.isPending ? (
-              <p className="text-xs text-ink-muted">Caricamento generi…</p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              {visibleGenres.map((genre) => (
-                <ToggleChip
-                  key={genre.id}
-                  testId={`genre-${genre.id}`}
-                  pressed={genreIds.includes(genre.id)}
-                  onClick={() =>
-                    setGenreIds((current) =>
-                      current.includes(genre.id)
-                        ? current.filter((value) => value !== genre.id)
-                        : [...current, genre.id],
-                    )
-                  }
-                >
-                  {genre.name}
-                </ToggleChip>
-              ))}
-            </div>
-            {genreIds.length > 0 ? (
-              <p className="mt-3 text-xs text-ink-muted">
-                {formatNumber(genreIds.length)} generi inclusi.
-              </p>
-            ) : null}
-
-            {kind === "CUSTOM_FILTER" ? (
-              <div className="mt-5 border-t border-line pt-4">
-                <p className="mb-1 text-xs font-medium text-ink-muted">
-                  Generi da escludere
-                </p>
-                <p className="mb-2 text-xs text-ink-faint">
-                  Applicati dopo l&apos;unione degli snapshot delle collezioni sorgente.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {visibleGenres.map((genre) => (
-                    <ToggleChip
-                      key={`exclude-${genre.id}`}
-                      testId={`exclude-genre-${genre.id}`}
-                      pressed={excludeGenreIds.includes(genre.id)}
-                      onClick={() =>
-                        setExcludeGenreIds((current) =>
-                          current.includes(genre.id)
-                            ? current.filter((value) => value !== genre.id)
-                            : [...current, genre.id],
-                        )
-                      }
-                    >
-                      {genre.name}
-                    </ToggleChip>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-            ) : null}
-          </BuilderSection>
+                {isEdit ? (
+                  <p className="mt-1 text-xs text-ink-muted">
+                    La fonte di una collezione esistente non è modificabile.
+                  </p>
+                ) : null}
 
-          ) : null}
+                {isJustWatch ? (
+                  <div className="mt-3">
+                    <InlineNotice tone="info">
+                      JustWatch è un aggregatore: niente date di aggiunta, niente Sync MDBList
+                      automatica. {justWatchBindingNotice()}
+                    </InlineNotice>
+                  </div>
+                ) : null}
+                {isCombined ? (
+                  <div className="mt-3">
+                    <InlineNotice tone="info">
+                      La combinata locale usa solo snapshot già acquisiti: nessuna chiamata
+                      aggiuntiva a JustWatch o TMDb.
+                    </InlineNotice>
+                  </div>
+                ) : null}
 
-          {!isStatic ? (
-          <BuilderSection
-            step={3}
-            title="Filtri e finestra"
-            description={
-              isCombined
-                ? "Scegli le collezioni sorgente e come combinare i loro snapshot."
-                : isJustWatch
-                  ? "Categorie della fonte; niente filtri TMDb o locali. I tipi di offerta arrivano dal provider."
-                  : "Monetizzazione, filtri locali e finestra per le liste 'Appena rilevati'."
-            }
-          >
-            {sourceKey === "tmdb" ? (
-              <>
-                <p className="mb-2 text-xs font-medium text-ink-muted">Monetizzazione</p>
-                <div className="flex flex-wrap gap-2">
-                  {MONETIZATION_OPTIONS.map((option) => (
-                    <ToggleChip
-                      key={option.value}
-                      testId={`offer-${option.value}`}
-                      pressed={monetization === option.value}
-                      onClick={() => setMonetization(option.value as OfferType)}
-                    >
-                      {option.label}
-                    </ToggleChip>
-                  ))}
-                </div>
-              </>
-            ) : null}
-
-            {isJustWatch ? (
-              <div className="mt-5 border-t border-line pt-4">
-                <p className="mb-1 text-xs font-medium text-ink-muted">Categoria</p>
-                <p className="mb-2 text-xs text-ink-faint">
-                  Categorie della fonte (JustWatch), lette dall&apos;endpoint. Nessuna
-                  selezione = intero catalogo del provider.
-                </p>
-                {kind !== "CATALOG" ? (
-                  <InlineNotice tone="info">
-                    Le categorie si applicano solo alle collezioni di catalogo: per novità,
-                    in arrivo e classifiche la fonte non le accetta.
-                  </InlineNotice>
-                ) : justwatchGenres.isError ? (
-                  <InlineNotice tone="warning">
-                    Categorie JustWatch non disponibili in questo momento: puoi salvare senza
-                    categorie e riprovare più tardi.
-                  </InlineNotice>
-                ) : (
-                  <>
-                    <div className="relative mb-3">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
-                        <IconSearch />
-                      </span>
-                      <Input
-                        value={jwGenreQuery}
-                        onChange={(event) => setJwGenreQuery(event.target.value)}
-                        placeholder="Cerca una categoria…"
-                        aria-label="Cerca una categoria JustWatch"
-                        className="pl-9"
-                      />
-                    </div>
-                    {justwatchGenres.isPending ? (
-                      <p className="text-xs text-ink-muted">Caricamento categorie…</p>
-                    ) : null}
-                    <div className="flex flex-wrap gap-2">
-                      {(justwatchGenres.data?.items ?? [])
-                        .filter((genre) =>
-                          jwGenreQuery.trim()
-                            ? genre.name
-                                .toLowerCase()
-                                .includes(jwGenreQuery.trim().toLowerCase())
-                            : true,
-                        )
-                        .map((genre) => (
-                          <ToggleChip
-                            key={genre.short_name}
-                            testId={`jw-genre-${genre.short_name}`}
-                            pressed={jwGenres.includes(genre.short_name)}
-                            onClick={() =>
-                              setJwGenres((current) =>
-                                current.includes(genre.short_name)
-                                  ? current.filter((value) => value !== genre.short_name)
-                                  : [...current, genre.short_name],
+                {!isStatic ? (
+                  <div className="mt-4">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <SectionLabel className="mr-1">Provider</SectionLabel>
+                      {selectedProvider ? (
+                        <Chip
+                          testId="builder-provider-chip"
+                          removeLabel={`Rimuovi ${selectedProvider.name}`}
+                          onRemove={() => {
+                            setProviderId("");
+                            setSourceCollectionId("");
+                            setSharedSnapshotId("");
+                          }}
+                        >
+                          {selectedProvider.name}
+                        </Chip>
+                      ) : sourceCollectionIds.length > 0 ? (
+                        selectedSources.map((item) => (
+                          <Chip
+                            key={item.id}
+                            removeLabel={`Rimuovi ${item.name}`}
+                            onRemove={() =>
+                              setSourceCollectionIds((current) =>
+                                current.filter((value) => value !== item.id),
                               )
                             }
                           >
-                            {genre.name}
-                          </ToggleChip>
-                        ))}
+                            {collectionProviderName(item)} · {item.name}
+                          </Chip>
+                        ))
+                      ) : (
+                        <span className="text-xs text-ink-faint">Nessun provider selezionato</span>
+                      )}
                     </div>
-                    {jwGenres.length > 0 ? (
-                      <p className="mt-3 text-xs text-ink-muted">
-                        {formatNumber(jwGenres.length)} categorie incluse.
-                      </p>
-                    ) : null}
-                  </>
-                )}
-              </div>
-            ) : null}
-
-            {isCombined ? (
-              <div className="mt-5 space-y-4 border-t border-line pt-4">
-                <div>
-                  <p className="mb-1 text-xs font-medium text-ink-muted">Modalità</p>
-                  <div className="flex flex-wrap gap-2">
-                    {COMBINE_MODE_OPTIONS.map((option) => (
-                      <ToggleChip
-                        key={option.value}
-                        testId={`combine-mode-${option.value}`}
-                        pressed={combineMode === option.value}
-                        onClick={() => setCombineMode(option.value)}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field
+                        id="collection-provider"
+                        label={selectedProvider ? "Aggiungi provider" : "Provider"}
+                        hint={sourceNotice}
                       >
-                        {option.label}
-                      </ToggleChip>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-1 text-xs font-medium text-ink-muted">
-                    Collezioni sorgente (JustWatch + TMDb)
-                  </p>
-                  <p className="mb-2 text-xs text-ink-faint">
-                    Servono almeno una collezione JustWatch e una TMDb. Lo stato mostra
-                    l&apos;ultimo snapshot valido disponibile.
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {sourceCollectionOptions.map((item) => {
-                      const snapshot = item.last_valid_snapshot ?? item.latest_snapshot;
-                      return (
-                        <ToggleChip
-                          key={item.id}
-                          testId={`source-collection-${item.id}`}
-                          pressed={sourceCollectionIds.includes(item.id)}
-                          onClick={() =>
-                            setSourceCollectionIds((current) =>
-                              current.includes(item.id)
-                                ? current.filter((value) => value !== item.id)
-                                : [...current, item.id],
-                            )
-                          }
-                          className="justify-between"
+                        <Select
+                          id="collection-provider"
+                          value={providerId}
+                          disabled={isEdit || (!isJustWatch && !isCombined && kind === "CUSTOM_FILTER")}
+                          onChange={(event) => {
+                            setProviderId(event.target.value);
+                            setSourceCollectionId("");
+                            setSourceCollectionIds([]);
+                            setSharedSnapshotId("");
+                            setMonetization("FLATRATE");
+                          }}
                         >
-                          <span className="flex items-center gap-1.5">
-                            <IconLayers />
-                            {item.name} ({collectionProviderName(item)})
-                          </span>
-                          {snapshot ? (
-                            <SnapshotStatusPill status={snapshot.status} />
+                          <option value="">Seleziona…</option>
+                          {providerOptions.map((provider) => (
+                            <option key={provider.id} value={provider.id}>
+                              {provider.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field id="collection-kind" label="Tipo di regola">
+                        <Select
+                          id="collection-kind"
+                          value={kind}
+                          disabled={isEdit}
+                          onChange={(event) => setKind(event.target.value as CollectionKind)}
+                        >
+                          {isCombined ? (
+                            <option value="CUSTOM_FILTER">Combinata locale (JustWatch + TMDb)</option>
+                          ) : isJustWatch ? (
+                            <>
+                              <option value="CATALOG">Catalogo</option>
+                              <option value="RECENTLY_ADDED">Novità</option>
+                              <option value="UPCOMING">In arrivo</option>
+                              <option value="CHART">Classifica</option>
+                            </>
                           ) : (
-                            <span className="text-ink-faint">Nessuno snapshot</span>
+                            <>
+                              <option value="CATALOG">Catalogo / genere</option>
+                              <option value="RECENTLY_ADDED">Appena rilevati (storico)</option>
+                              <option value="CUSTOM_FILTER">Combinata multi-provider</option>
+                            </>
                           )}
-                        </ToggleChip>
-                      );
-                    })}
+                        </Select>
+                      </Field>
+                      <Field
+                        id="collection-country"
+                        label="Paese"
+                        hint={isEdit ? "Ereditato dalla collezione." : undefined}
+                      >
+                        {isEdit ? (
+                          <div className="flex min-h-10 items-center rounded-lg border border-line bg-surface-inset px-3 text-sm text-ink">
+                            {collection.data?.country_code ?? "—"} ·{" "}
+                            {countryName(collection.data?.country_code ?? country)}
+                          </div>
+                        ) : (
+                          <CountrySelect
+                            id="collection-country"
+                            value={country}
+                            onChange={setCountry}
+                          />
+                        )}
+                      </Field>
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-medium text-ink">Tipo</p>
+                        <div className="flex flex-wrap gap-2">
+                          <ToggleChip
+                            pressed={false}
+                            disabled
+                            title="Una collezione ha un solo tipo media: Film o Serie TV."
+                            onClick={() => undefined}
+                          >
+                            Tutti
+                          </ToggleChip>
+                          <ToggleChip
+                            testId="media-type-MOVIE"
+                            pressed={mediaType === "MOVIE"}
+                            disabled={isEdit || lockMovie}
+                            title={lockMovie ? "Il provider selezionato copre solo le serie TV" : undefined}
+                            onClick={() => {
+                              setMediaType("MOVIE");
+                              setGenreIds([]);
+                              setExcludeGenreIds([]);
+                              setSourceCollectionId("");
+                              setSourceCollectionIds([]);
+                              setSharedSnapshotId("");
+                            }}
+                          >
+                            Film
+                          </ToggleChip>
+                          <ToggleChip
+                            testId="media-type-SHOW"
+                            pressed={mediaType === "SHOW"}
+                            disabled={isEdit || lockShow}
+                            title={lockShow ? "Il provider selezionato copre solo i film" : undefined}
+                            onClick={() => {
+                              setMediaType("SHOW");
+                              setGenreIds([]);
+                              setExcludeGenreIds([]);
+                              setSourceCollectionId("");
+                              setSourceCollectionIds([]);
+                              setSharedSnapshotId("");
+                            }}
+                          >
+                            Serie TV
+                          </ToggleChip>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ) : null}
+                ) : null}
+              </section>
 
-            {sourceKey === "tmdb" && kind === "CUSTOM_FILTER" ? (
-              <div className="mt-5 space-y-4 border-t border-line pt-4">
-                <div>
-                  <p className="mb-1 text-xs font-medium text-ink-muted">
-                    Collezioni sorgente (unione)
-                  </p>
-                  <p className="mb-2 text-xs text-ink-faint">
-                    Unisce gli snapshot validi e applica i filtri in PostgreSQL. Nessuna
-                    chiamata TMDb aggiuntiva.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {(collections.data ?? [])
-                      .filter((item) => item.id !== collectionId)
-                      .map((item) => (
-                        <ToggleChip
-                          key={item.id}
-                          testId={`source-collection-${item.id}`}
-                          pressed={sourceCollectionIds.includes(item.id)}
-                          onClick={() =>
-                            setSourceCollectionIds((current) =>
-                              current.includes(item.id)
-                                ? current.filter((value) => value !== item.id)
-                                : [...current, item.id],
-                            )
-                          }
+              {!isStatic ? (
+                <section>
+                  <SectionLabel as="h3" className="mb-2">
+                    Criteri di Filtraggio &amp; Metadati
+                  </SectionLabel>
+                  <div className="inner-panel px-4">
+                    {sourceKey === "tmdb" && kind === "CUSTOM_FILTER" ? (
+                      <>
+                        <CriteriaRow label="Anno di uscita" hint="Intervallo inclusivo.">
+                          <Input
+                            id="local-year-from"
+                            type="number"
+                            aria-label="Anno di uscita minimo"
+                            placeholder="Da"
+                            value={yearFrom}
+                            onChange={(event) => setYearFrom(event.target.value)}
+                            className="max-w-28"
+                          />
+                          <span className="text-xs text-ink-faint">→</span>
+                          <Input
+                            id="local-year-to"
+                            type="number"
+                            aria-label="Anno di uscita massimo"
+                            placeholder="A"
+                            value={yearTo}
+                            onChange={(event) => setYearTo(event.target.value)}
+                            className="max-w-28"
+                          />
+                        </CriteriaRow>
+                        <CriteriaRow label="Voto medio" hint="TMDb, non IMDb.">
+                          <RangeSlider
+                            label="Voto medio minimo"
+                            min={0}
+                            max={10}
+                            step={0.1}
+                            value={Number(minVoteAverage) || 0}
+                            onChange={(value) => setMinVoteAverage(String(value))}
+                          />
+                          <Input
+                            id="local-vote-average"
+                            type="number"
+                            min={0}
+                            max={10}
+                            step="0.1"
+                            aria-label="Voto medio minimo (valore)"
+                            value={minVoteAverage}
+                            onChange={(event) => setMinVoteAverage(event.target.value)}
+                            className="max-w-24"
+                          />
+                          <span className="rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums text-accent">
+                            {minVoteAverage || "—"} / 10
+                          </span>
+                          <Input
+                            id="local-vote-count"
+                            type="number"
+                            min={0}
+                            aria-label="Numero minimo di voti"
+                            placeholder="Voti minimi"
+                            value={minVoteCount}
+                            onChange={(event) => setMinVoteCount(event.target.value)}
+                            className="max-w-28"
+                          />
+                        </CriteriaRow>
+                        <CriteriaRow
+                          label="Stato visione"
+                          hint="MdbUP non traccia i titoli già visti."
                         >
-                          <IconLayers />
-                          {item.name} ({collectionProviderName(item)})
-                        </ToggleChip>
-                      ))}
+                          <span className="text-xs text-ink-muted">
+                            Escludi già visti (non disponibile)
+                          </span>
+                          <Switch checked={false} disabled label="Escludi già visti" />
+                        </CriteriaRow>
+                        <CriteriaRow label="Certificazione & Lingua" hint="Certificazione non modellata.">
+                          <span className="text-xs text-ink-muted">Certificazione: non disponibile</span>
+                          <Input
+                            id="local-language"
+                            value={originalLanguage}
+                            onChange={(event) => setOriginalLanguage(event.target.value)}
+                            aria-label="Lingua originale (codice ISO)"
+                            placeholder="Lingua originale, es. it"
+                            className="max-w-40"
+                          />
+                        </CriteriaRow>
+                        <CriteriaRow label="Ordinamento" hint="Applicato dopo i filtri locali.">
+                          <Select
+                            id="local-sort"
+                            value={localSortBy}
+                            onChange={(event) => setLocalSortBy(event.target.value)}
+                            className="max-w-64"
+                          >
+                            {SORT_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </Select>
+                        </CriteriaRow>
+                      </>
+                    ) : sourceKey === "tmdb" && kind === "RECENTLY_ADDED" ? (
+                      <>
+                        <CriteriaRow label="Collezione baseline" hint="Catalogo completo dello stesso provider.">
+                          <Select
+                            id="collection-source"
+                            value={sourceCollectionId}
+                            onChange={(event) => setSourceCollectionId(event.target.value)}
+                            className="max-w-72"
+                          >
+                            <option value="">Seleziona…</option>
+                            {fullCatalogs.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </CriteriaRow>
+                        <CriteriaRow label="Finestra" hint="Titoli con first_seen_at successivo alla baseline.">
+                          <Input
+                            id="collection-window"
+                            type="number"
+                            min={1}
+                            max={90}
+                            aria-label="Finestra in giorni"
+                            value={windowDays}
+                            onChange={(event) => setWindowDays(event.target.value)}
+                            className="max-w-24"
+                          />
+                          {[7, 14, 30, 60].map((days) => (
+                            <ToggleChip
+                              key={days}
+                              pressed={windowDays === String(days)}
+                              onClick={() => setWindowDays(String(days))}
+                            >
+                              {days} giorni
+                            </ToggleChip>
+                          ))}
+                        </CriteriaRow>
+                      </>
+                    ) : isJustWatch ? (
+                      <div className="py-3">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[0.78rem] font-medium text-ink">Categorie JustWatch</p>
+                            <p className="text-[0.68rem] text-ink-muted">
+                              Lette dalla fonte, si applicano solo al catalogo. Nessuna selezione =
+                              intero catalogo.
+                            </p>
+                          </div>
+                          {jwGenres.length > 0 ? (
+                            <StatusPill
+                              label={`${formatNumber(jwGenres.length)} categorie`}
+                              tone="info"
+                            />
+                          ) : null}
+                        </div>
+                        {kind !== "CATALOG" ? (
+                          <InlineNotice tone="info">
+                            Le categorie si applicano solo alle collezioni di catalogo: per novità,
+                            in arrivo e classifiche la fonte non le accetta.
+                          </InlineNotice>
+                        ) : justwatchGenres.isError ? (
+                          <InlineNotice tone="warning">
+                            Categorie JustWatch non disponibili in questo momento: puoi salvare senza
+                            categorie e riprovare più tardi.
+                          </InlineNotice>
+                        ) : (
+                          <>
+                            <div className="relative mb-3">
+                              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
+                                <IconSearch />
+                              </span>
+                              <Input
+                                value={jwGenreQuery}
+                                onChange={(event) => setJwGenreQuery(event.target.value)}
+                                placeholder="Cerca una categoria…"
+                                aria-label="Cerca una categoria JustWatch"
+                                className="pl-9"
+                              />
+                            </div>
+                            {justwatchGenres.isPending ? (
+                              <p className="text-xs text-ink-muted">Caricamento categorie…</p>
+                            ) : null}
+                            <div className="flex flex-wrap gap-2">
+                              {(justwatchGenres.data?.items ?? [])
+                                .filter((genre) =>
+                                  jwGenreQuery.trim()
+                                    ? genre.name.toLowerCase().includes(jwGenreQuery.trim().toLowerCase())
+                                    : true,
+                                )
+                                .map((genre) => (
+                                  <ToggleChip
+                                    key={genre.short_name}
+                                    testId={`jw-genre-${genre.short_name}`}
+                                    pressed={jwGenres.includes(genre.short_name)}
+                                    onClick={() =>
+                                      setJwGenres((current) =>
+                                        current.includes(genre.short_name)
+                                          ? current.filter((value) => value !== genre.short_name)
+                                          : [...current, genre.short_name],
+                                      )
+                                    }
+                                  >
+                                    {genre.name}
+                                  </ToggleChip>
+                                ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ) : isCombined ? (
+                      <div className="space-y-4 py-3">
+                        <div>
+                          <p className="mb-1.5 text-[0.78rem] font-medium text-ink">Modalità</p>
+                          <div className="flex flex-wrap gap-2">
+                            {COMBINE_MODE_OPTIONS.map((option) => (
+                              <ToggleChip
+                                key={option.value}
+                                testId={`combine-mode-${option.value}`}
+                                pressed={combineMode === option.value}
+                                onClick={() => setCombineMode(option.value)}
+                              >
+                                {option.label}
+                              </ToggleChip>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <p className="mb-1 text-[0.78rem] font-medium text-ink">
+                            Collezioni sorgente (JustWatch + TMDb)
+                          </p>
+                          <p className="mb-2 text-[0.68rem] text-ink-faint">
+                            Servono almeno una collezione JustWatch e una TMDb. Lo stato mostra
+                            l&apos;ultimo snapshot valido disponibile.
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {sourceCollectionOptions.map((item) => {
+                              const snapshot = item.last_valid_snapshot ?? item.latest_snapshot;
+                              return (
+                                <ToggleChip
+                                  key={item.id}
+                                  testId={`source-collection-${item.id}`}
+                                  pressed={sourceCollectionIds.includes(item.id)}
+                                  onClick={() =>
+                                    setSourceCollectionIds((current) =>
+                                      current.includes(item.id)
+                                        ? current.filter((value) => value !== item.id)
+                                        : [...current, item.id],
+                                    )
+                                  }
+                                  className="justify-between"
+                                >
+                                  <span className="flex items-center gap-1.5">
+                                    <IconLayers />
+                                    {item.name} ({collectionProviderName(item)})
+                                  </span>
+                                  {snapshot ? (
+                                    <SnapshotStatusPill status={snapshot.status} />
+                                  ) : (
+                                    <span className="text-ink-faint">Nessuno snapshot</span>
+                                  )}
+                                </ToggleChip>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="py-3">
+                        <p className="text-xs text-ink-muted">
+                          Nessun criterio locale per questa regola: la fonte decide il catalogo.
+                          {sourceKey === "tmdb" && kind === "CATALOG"
+                            ? " Aggiungi generi e monetizzazione qui sotto."
+                            : ""}
+                        </p>
+                      </div>
+                    )}
                   </div>
+
+                  {sourceKey === "tmdb" ? (
+                    <div className="mt-5">
+                      <SectionLabel as="h3" className="mb-2">
+                        Generi TMDb
+                      </SectionLabel>
+                      <div className="inner-panel p-4">
+                        <div className="relative mb-3">
+                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
+                            <IconSearch />
+                          </span>
+                          <Input
+                            value={genreQuery}
+                            onChange={(event) => setGenreQuery(event.target.value)}
+                            placeholder="Cerca un genere…"
+                            aria-label="Cerca un genere TMDb"
+                            className="pl-9"
+                          />
+                        </div>
+                        {genres.isPending ? (
+                          <p className="text-xs text-ink-muted">Caricamento generi…</p>
+                        ) : null}
+                        <div className="flex flex-wrap gap-2">
+                          {visibleGenres.map((genre) => (
+                            <ToggleChip
+                              key={genre.id}
+                              testId={`genre-${genre.id}`}
+                              pressed={genreIds.includes(genre.id)}
+                              onClick={() =>
+                                setGenreIds((current) =>
+                                  current.includes(genre.id)
+                                    ? current.filter((value) => value !== genre.id)
+                                    : [...current, genre.id],
+                                )
+                              }
+                            >
+                              {genre.name}
+                            </ToggleChip>
+                          ))}
+                        </div>
+                        <p className="mt-3 text-[0.68rem] text-ink-muted">
+                          Nessuna selezione = catalogo completo del provider.
+                          {genreIds.length > 0 ? ` ${formatNumber(genreIds.length)} generi inclusi.` : ""}
+                        </p>
+
+                        {kind === "CUSTOM_FILTER" ? (
+                          <div className="mt-4 border-t border-line pt-4">
+                            <p className="mb-1 text-[0.78rem] font-medium text-ink">
+                              Generi da escludere
+                            </p>
+                            <p className="mb-2 text-[0.68rem] text-ink-faint">
+                              Applicati dopo l&apos;unione degli snapshot delle collezioni sorgente.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {visibleGenres.map((genre) => (
+                                <ToggleChip
+                                  key={`exclude-${genre.id}`}
+                                  testId={`exclude-genre-${genre.id}`}
+                                  pressed={excludeGenreIds.includes(genre.id)}
+                                  onClick={() =>
+                                    setExcludeGenreIds((current) =>
+                                      current.includes(genre.id)
+                                        ? current.filter((value) => value !== genre.id)
+                                        : [...current, genre.id],
+                                    )
+                                  }
+                                >
+                                  {genre.name}
+                                </ToggleChip>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {sourceKey === "tmdb" ? (
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <SectionLabel as="h3" className="mb-2">
+                          Disponibilità
+                        </SectionLabel>
+                        <div className="inner-panel flex flex-wrap gap-2 p-3">
+                          {MONETIZATION_OPTIONS.map((option) => (
+                            <ToggleChip
+                              key={option.value}
+                              testId={`offer-${option.value}`}
+                              pressed={monetization === option.value}
+                              onClick={() => setMonetization(option.value as OfferType)}
+                            >
+                              {option.label}
+                            </ToggleChip>
+                          ))}
+                        </div>
+                      </div>
+                      {kind === "CUSTOM_FILTER" ? (
+                        <div>
+                          <SectionLabel as="h3" className="mb-2">
+                            Collezioni sorgente (unione)
+                          </SectionLabel>
+                          <div className="inner-panel flex max-h-40 flex-wrap gap-2 overflow-y-auto p-3">
+                            {(collections.data ?? [])
+                              .filter((item) => item.id !== collectionId)
+                              .map((item) => (
+                                <ToggleChip
+                                  key={item.id}
+                                  testId={`source-collection-${item.id}`}
+                                  pressed={sourceCollectionIds.includes(item.id)}
+                                  onClick={() =>
+                                    setSourceCollectionIds((current) =>
+                                      current.includes(item.id)
+                                        ? current.filter((value) => value !== item.id)
+                                        : [...current, item.id],
+                                    )
+                                  }
+                                >
+                                  <IconLayers />
+                                  {item.name} ({collectionProviderName(item)})
+                                </ToggleChip>
+                              ))}
+                          </div>
+                        </div>
+                      ) : kind === "CATALOG" ? (
+                        <div>
+                          <SectionLabel as="h3" className="mb-2">
+                            Snapshot condiviso (opzionale)
+                          </SectionLabel>
+                          <div className="inner-panel p-3">
+                            <Select
+                              id="collection-shared"
+                              value={sharedSnapshotId}
+                              onChange={(event) => setSharedSnapshotId(event.target.value)}
+                              aria-label="Snapshot condiviso"
+                            >
+                              <option value="">Nessuno (acquisisci da TMDb)</option>
+                              {fullCatalogs.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </Select>
+                            <p className="mt-2 text-[0.68rem] text-ink-muted">
+                              Riusa uno snapshot catalogo completo per evitare chiamate TMDb
+                              ridondanti.
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+
+              <section>
+                <SectionLabel as="h3" className="mb-3">
+                  Valutazione Live
+                </SectionLabel>
+                <div className="relative overflow-hidden rounded-xl border border-success/40 bg-success-soft/30 p-4 ring-emerald">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[0.7rem] font-medium uppercase tracking-[0.12em] text-success/90">
+                        Risultati valutati in tempo reale
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-baseline gap-2">
+                        <span
+                          data-testid="live-eval-count"
+                          className="text-[2rem] font-semibold leading-none tabular-nums text-success"
+                        >
+                          +{formatNumber(liveCount ?? 0)}
+                        </span>
+                        <span className="text-sm font-medium text-ink">titoli corrispondenti</span>
+                        <EvaluationStatus
+                          text={preview.data ? "LIVE EVALUATED" : previewState === "loading" ? "EVALUATING" : "NON VALUTATA"}
+                          tone={preview.data ? "success" : previewState === "loading" ? "warning" : "neutral"}
+                        />
+                      </div>
+                      <p className="mt-2 max-w-md text-xs text-ink-muted">{evaluationMessage}</p>
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        data-testid="live-preview-results"
+                        disabled={!preview.data}
+                        onClick={() => setPreviewDrawerOpen(true)}
+                      >
+                        Anteprima Risultati
+                        {liveCount != null ? ` (${formatNumber(liveCount)})` : ""}
+                      </Button>
+                      {isEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          busy={createPreview.isPending}
+                          onClick={() => {
+                            startedFor.current = null;
+                            runEvaluation();
+                          }}
+                        >
+                          Rivaluta
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                  {createPreview.isError ? (
+                    <div className="mt-3">
+                      <ErrorState error={createPreview.error} />
+                    </div>
+                  ) : null}
+                  {preview.isError ? (
+                    <div className="mt-3">
+                      <ErrorState error={preview.error} onRetry={() => void preview.refetch()} />
+                    </div>
+                  ) : null}
+                  {preview.data?.state === "BLOCKED" ? (
+                    <div className="mt-3">
+                      <InlineNotice tone="warning">
+                        Il piano è bloccato: {preview.data.blocked?.reason ?? "soglia superata"}.
+                        Serve una revisione manuale prima della sync.
+                      </InlineNotice>
+                    </div>
+                  ) : null}
+                  {!isEdit ? (
+                    <p className="mt-3 text-[0.68rem] text-ink-faint">
+                      Consiglio: salva la regola, poi torna qui per il diff sul target MDBList.
+                    </p>
+                  ) : null}
                 </div>
+              </section>
+            </div>
+          </Card>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field id="local-vote-average" label="Voto medio minimo">
-                    <Input
-                      id="local-vote-average"
-                      type="number"
-                      min={0}
-                      max={10}
-                      step="0.1"
-                      value={minVoteAverage}
-                      onChange={(event) => setMinVoteAverage(event.target.value)}
-                    />
-                  </Field>
-                  <Field id="local-vote-count" label="Voti minimi">
-                    <Input
-                      id="local-vote-count"
-                      type="number"
-                      min={0}
-                      value={minVoteCount}
-                      onChange={(event) => setMinVoteCount(event.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    id="local-language"
-                    label="Lingua originale"
-                    hint="Codice ISO, es. it o en."
-                  >
-                    <Input
-                      id="local-language"
-                      value={originalLanguage}
-                      onChange={(event) => setOriginalLanguage(event.target.value)}
-                    />
-                  </Field>
-                  <Field id="local-year-from" label="Anno da">
-                    <Input
-                      id="local-year-from"
-                      type="number"
-                      value={yearFrom}
-                      onChange={(event) => setYearFrom(event.target.value)}
-                    />
-                  </Field>
-                  <Field id="local-year-to" label="Anno a">
-                    <Input
-                      id="local-year-to"
-                      type="number"
-                      value={yearTo}
-                      onChange={(event) => setYearTo(event.target.value)}
-                    />
-                  </Field>
-                  <Field id="local-sort" label="Ordinamento locale">
-                    <Select
-                      id="local-sort"
-                      value={localSortBy}
-                      onChange={(event) => setLocalSortBy(event.target.value)}
-                    >
-                      {SORT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                </div>
-              </div>
-            ) : null}
-
-            {sourceKey === "tmdb" && kind === "RECENTLY_ADDED" ? (
-              <div className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
-                <Field
-                  id="collection-source"
-                  label="Collezione baseline"
-                  hint="Catalogo completo dello stesso provider e tipo media."
-                >
-                  <Select
-                    id="collection-source"
-                    value={sourceCollectionId}
-                    onChange={(event) => setSourceCollectionId(event.target.value)}
-                  >
-                    <option value="">Seleziona…</option>
-                    {fullCatalogs.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field
-                  id="collection-window"
-                  label="Finestra (giorni)"
-                  hint="Titoli con first_seen_at successivo alla baseline."
-                >
-                  <Input
-                    id="collection-window"
-                    type="number"
-                    min={1}
-                    max={90}
-                    value={windowDays}
-                    onChange={(event) => setWindowDays(event.target.value)}
-                  />
-                </Field>
-                <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  {[7, 14, 30, 60].map((days) => (
-                    <ToggleChip
-                      key={days}
-                      pressed={windowDays === String(days)}
-                      onClick={() => setWindowDays(String(days))}
-                    >
-                      {days} giorni
-                    </ToggleChip>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {sourceKey === "tmdb" && kind === "CATALOG" ? (
-              <div className="mt-5 border-t border-line pt-4">
-                <Field
-                  id="collection-shared"
-                  label="Snapshot condiviso (opzionale)"
-                  hint="Riusa uno snapshot catalogo completo per evitare chiamate TMDb ridondanti."
-                >
-                  <Select
-                    id="collection-shared"
-                    value={sharedSnapshotId}
-                    onChange={(event) => setSharedSnapshotId(event.target.value)}
-                  >
-                    <option value="">Nessuno (acquisisci da TMDb)</option>
-                    {fullCatalogs.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-            ) : null}
-          </BuilderSection>
-          ) : null}
-
-          <BuilderSection step={4} title="Identità della collezione">
+          <Card>
+            <SectionLabel as="h3" className="mb-3">
+              Identità della collezione
+            </SectionLabel>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="collection-name" label="Nome">
-                <Input
-                  id="collection-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
+                <Input id="collection-name" value={name} onChange={(event) => setName(event.target.value)} />
               </Field>
               <Field id="collection-slug" label="Slug" hint="Solo minuscole, numeri e trattini.">
                 <Input
@@ -1150,16 +1482,16 @@ export default function CollectionEditPage() {
                   onChange={(event) => setSlug(event.target.value)}
                 />
               </Field>
-            </div>
-            <div className="mt-4">
-              <Field id="collection-description" label="Descrizione (facoltativa)">
-                <Textarea
-                  id="collection-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  rows={2}
-                />
-              </Field>
+              <div className="sm:col-span-2">
+                <Field id="collection-description" label="Descrizione (facoltativa)">
+                  <Textarea
+                    id="collection-description"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    rows={2}
+                  />
+                </Field>
+              </div>
             </div>
             <div className="mt-4 border-t border-line pt-4">
               <Checkbox
@@ -1169,36 +1501,270 @@ export default function CollectionEditPage() {
                 onChange={(event) => setIsActive(event.target.checked)}
               />
             </div>
-          </BuilderSection>
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={onSubmit}
-              busy={create.isPending || update.isPending}
-              data-testid="collection-submit"
-            >
-              {isEdit ? "Salva modifiche" : "Crea collezione"}
-            </Button>
-            <Button variant="secondary" onClick={() => navigate("/app/collections")}>
-              Annulla
-            </Button>
-          </div>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button
+                onClick={onSubmit}
+                busy={create.isPending || update.isPending}
+                data-testid="collection-submit"
+              >
+                {isEdit ? "Salva modifiche" : "Crea collezione"}
+              </Button>
+              <Button variant="secondary" onClick={() => navigate("/app/collections")}>
+                Annulla
+              </Button>
+            </div>
+          </Card>
         </div>
 
-        <aside
-          data-testid="collection-criteria-preview"
-          aria-label="Anteprima criteri"
-          className="lg:sticky lg:top-20 lg:self-start"
-        >
-          <Card className="p-4">
+        {/* ------------------------------ colonna destra ------------------------------ */}
+        <aside className="space-y-5 xl:sticky xl:top-20 xl:self-start">
+          <Card>
+            <SectionLabel as="h3" className="mb-3">
+              Target Binding MDBList
+            </SectionLabel>
+            {matchingBinding ? (
+              <>
+                <div className="inner-panel p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-semibold text-ink">
+                        {matchingBinding.target?.name ?? "Lista MDBList"}
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-[0.7rem] text-ink-muted">
+                        <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[0.65rem]">
+                          #{matchingBinding.target?.remote_list_id ?? "—"}
+                        </span>
+                        <StatusPill label={bindingTone.label} tone={bindingTone.tone} />
+                      </p>
+                    </div>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent-soft text-accent">
+                      <IconLayers />
+                    </span>
+                  </div>
+                  <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[0.7rem] text-ink-muted">
+                    <span className="tabular-nums">
+                      {formatNumber(matchingBinding.target?.item_count ?? 0)} elementi
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {formatNumber(
+                        collection.data?.is_multi_provider
+                          ? (collection.data.provider_names?.length ?? 1)
+                          : collection.data?.provider_id
+                            ? 1
+                            : 0,
+                      )}{" "}
+                      {(collection.data?.is_multi_provider
+                        ? (collection.data.provider_names?.length ?? 1)
+                        : collection.data?.provider_id
+                          ? 1
+                          : 0) === 1
+                        ? "sorgente"
+                        : "sorgenti"}
+                    </span>
+                    <span>·</span>
+                    <span>Sincronizzazione {bindingScheduleLabel(matchingBinding)}</span>
+                  </p>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    busy={startRun.isPending}
+                    disabled={!matchingBinding.enabled}
+                    title={
+                      matchingBinding.enabled
+                        ? undefined
+                        : "Il binding è in pausa: abilitalo dopo un dry-run riuscito."
+                    }
+                    onClick={() => void runBinding(false)}
+                  >
+                    Forza Sincronizzazione Now
+                  </Button>
+                  <Link
+                    to={`/app/bindings/${matchingBinding.id}/edit`}
+                    className="inline-flex min-h-9 items-center rounded-lg border border-line bg-surface-elevated px-3 text-xs font-semibold text-ink hover:bg-surface-muted"
+                  >
+                    Configura Binding
+                  </Link>
+                </div>
+                {startRun.isError ? (
+                  <div className="mt-3">
+                    <ErrorState error={startRun.error} />
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border border-dashed border-line-strong bg-surface-inset p-4">
+                  <p className="text-sm font-medium text-ink">Nessun binding MDBList</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    Collega questa regola a una lista per vedere il diff e sincronizzare.
+                    {isEdit ? "" : " Crea prima la collezione."}
+                  </p>
+                </div>
+                {isEdit ? (
+                  <Link
+                    to="/app/bindings/new"
+                    className="mt-3 inline-flex min-h-9 items-center rounded-lg cta-blue px-3 text-xs font-semibold"
+                  >
+                    Crea binding MDBList
+                  </Link>
+                ) : null}
+              </>
+            )}
+          </Card>
+
+          <Card>
+            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <SectionLabel as="h3">Anteprima Dry-Run &amp; Diff</SectionLabel>
+                <p className="mt-1 text-xs text-ink-muted">
+                  {matchingBinding
+                    ? "Confronta la regola con la lista remota, senza scrivere nulla."
+                    : "Anteprima source-only: mostra i titoli della regola senza target MDBList."}
+                </p>
+              </div>
+              {preview.data ? (
+                <StatusPill
+                  label={preview.data.state}
+                  tone={preview.data.state === "READY" ? "success" : preview.data.state === "BLOCKED" ? "warning" : "info"}
+                  code={preview.data.state}
+                />
+              ) : null}
+            </div>
+
+            {previewCounts ? (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-success/30 bg-success-soft/40 px-2.5 py-2">
+                    <p data-testid="workspace-diff-to-add" className="text-xl font-semibold leading-none tabular-nums text-success">
+                      +{formatNumber(previewCounts.to_add)}
+                    </p>
+                    <p className="mt-1 text-[0.62rem] font-medium uppercase tracking-wide text-success/90">
+                      Da aggiungere
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-danger/30 bg-danger-soft/40 px-2.5 py-2">
+                    <p data-testid="workspace-diff-to-remove" className="text-xl font-semibold leading-none tabular-nums text-danger">
+                      −{formatNumber(previewCounts.to_remove)}
+                    </p>
+                    <p className="mt-1 text-[0.62rem] font-medium uppercase tracking-wide text-danger/90">
+                      Da rimuovere
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-line bg-surface-inset px-2.5 py-2">
+                    <p className="text-xl font-semibold leading-none tabular-nums text-ink">
+                      {formatNumber(previewCounts.unchanged)}
+                    </p>
+                    <p className="mt-1 text-[0.62rem] font-medium uppercase tracking-wide text-ink-muted">
+                      Invariati
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                    Cambi rilevati
+                  </p>
+                  {liveEntries.length === 0 ? (
+                    <p className="rounded-lg border border-line bg-surface-inset px-3 py-2 text-xs text-ink-muted">
+                      Nessun cambiamento: la lista è allineata alla regola.
+                    </p>
+                  ) : (
+                    <ul className="max-h-56 space-y-1 overflow-y-auto pr-1" data-testid="workspace-diff-list">
+                      {liveEntries.slice(0, 8).map(({ direction, entry }) => (
+                        <PreviewEntryRow
+                          key={`${direction}-${entry.label}`}
+                          entry={entry}
+                          direction={direction}
+                          snapshotByKey={snapshotByKey}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  <p className="mt-2 text-[0.66rem] text-ink-faint">
+                    Motivazione: presente nella regola e assente su MDBList (aggiunte); assente
+                    dalla regola attuale (rimozioni). Il dettaglio completo è nel pannello diff.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-lg border border-dashed border-line-strong bg-surface-inset px-3 py-4 text-xs text-ink-muted">
+                {!isEdit
+                  ? "Crea la collezione e collega un binding per calcolare il diff."
+                  : !snapshotAvailable
+                    ? "Serve uno snapshot valido: acquisiscilo dalla pagina della collezione."
+                    : previewState === "loading"
+                      ? "Calcolo del piano in corso…"
+                      : "Il diff verrà calcolato appena il binding è disponibile."}
+              </div>
+            )}
+
+            <div className="mt-4 border-t border-line pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="workspace-full-dry-run"
+                  disabled={!matchingBinding || !snapshotAvailable}
+                  busy={startRun.isPending}
+                  onClick={() => void runBinding(true)}
+                >
+                  Esegui Dry-Run Completo
+                </Button>
+                <Checkbox
+                  id="sync-notification"
+                  className="mt-0"
+                  label="Invia notifica di sync completato"
+                  checked
+                  readOnly
+                  disabled
+                />
+                {matchingBinding ? (
+                  <Button
+                    variant="success"
+                    size="sm"
+                    className="sm:ml-auto"
+                    data-testid="workspace-apply-sync"
+                    disabled={!matchingBinding.enabled}
+                    title={
+                      matchingBinding.enabled
+                        ? "Applica il piano e sincronizza la lista MDBList."
+                        : "Binding in pausa: abilitalo dopo un dry-run riuscito."
+                    }
+                    busy={startRun.isPending}
+                    onClick={() => void runBinding(false)}
+                  >
+                    Applica &amp; Sincronizza su MDBList
+                  </Button>
+                ) : null}
+              </div>
+              <p className="mt-2 text-[0.66rem] text-ink-faint">
+                Le notifiche seguono i canali configurati in Impostazioni → Notifiche. Il
+                checkbox è informativo finché non esiste un canale.
+              </p>
+              {!matchingBinding && isEdit ? (
+                <Button className="mt-3 w-full" data-testid="workspace-create-binding" onClick={() => navigate("/app/bindings/new")}>
+                  Crea binding MDBList
+                </Button>
+              ) : null}
+              {startRun.isError && matchingBinding ? (
+                <div className="mt-3">
+                  <ErrorState error={startRun.error} />
+                </div>
+              ) : null}
+            </div>
+          </Card>
+
+          <Card className="p-4" testId="collection-criteria-preview">
             <div className="flex items-center gap-2">
               <span className="text-accent">
                 <IconFilter />
               </span>
-              <h2 className="text-sm font-semibold text-ink">Anteprima criteri</h2>
+              <h2 className="text-sm font-semibold text-ink">Riepilogo regola</h2>
             </div>
-            <div className="mt-3 rounded-md border border-line bg-surface-muted p-3">
-              <p className="mb-1 text-xs font-medium text-ink-muted">
+            <div className="mt-3 rounded-lg border border-line bg-surface-inset p-3">
+              <p className="mb-1 text-[0.66rem] font-medium uppercase tracking-wide text-ink-muted">
                 Badge di provenienza (anteprima)
               </p>
               <CollectionSourceBadge
@@ -1206,7 +1772,7 @@ export default function CollectionEditPage() {
                 tone={isCombined ? "info" : isJustWatch ? "warning" : "info"}
               />
             </div>
-            <dl className="mt-3">
+            <dl className="mt-2">
               <PreviewRow
                 label="Fonte"
                 value={
@@ -1240,8 +1806,8 @@ export default function CollectionEditPage() {
                 <PreviewRow
                   label="Monetizzazione"
                   value={
-                    MONETIZATION_OPTIONS.find((option) => option.value === monetization)
-                      ?.label ?? monetization
+                    MONETIZATION_OPTIONS.find((option) => option.value === monetization)?.label ??
+                    monetization
                   }
                 />
               ) : null}
@@ -1280,8 +1846,8 @@ export default function CollectionEditPage() {
                   <PreviewRow
                     label="Modalità"
                     value={
-                      COMBINE_MODE_OPTIONS.find((option) => option.value === combineMode)
-                        ?.label ?? combineMode
+                      COMBINE_MODE_OPTIONS.find((option) => option.value === combineMode)?.label ??
+                      combineMode
                     }
                   />
                   <PreviewRow
@@ -1332,17 +1898,11 @@ export default function CollectionEditPage() {
                     label="Voto / voti"
                     value={`${minVoteAverage || "—"} / ${minVoteCount || "—"}`}
                   />
-                  <PreviewRow
-                    label="Anni"
-                    value={`${yearFrom || "—"} → ${yearTo || "—"}`}
-                  />
+                  <PreviewRow label="Anni" value={`${yearFrom || "—"} → ${yearTo || "—"}`} />
                   <PreviewRow label="Lingua" value={originalLanguage || "Qualsiasi"} />
                   <PreviewRow
                     label="Ordinamento"
-                    value={
-                      SORT_OPTIONS.find((option) => option.value === localSortBy)?.label ??
-                      localSortBy
-                    }
+                    value={SORT_OPTIONS.find((option) => option.value === localSortBy)?.label ?? localSortBy}
                   />
                 </>
               ) : null}
@@ -1350,10 +1910,7 @@ export default function CollectionEditPage() {
                 <>
                   <PreviewRow
                     label="Baseline"
-                    value={
-                      fullCatalogs.find((item) => item.id === sourceCollectionId)?.name ??
-                      "Da selezionare"
-                    }
+                    value={fullCatalogs.find((item) => item.id === sourceCollectionId)?.name ?? "Da selezionare"}
                   />
                   <PreviewRow label="Finestra" value={`${windowDays} giorni`} />
                 </>
@@ -1372,25 +1929,25 @@ export default function CollectionEditPage() {
               <PreviewRow label="Stato" value={isActive ? "Attiva" : "Disattivata"} />
             </dl>
 
-            <div className="mt-4 rounded-md border border-line bg-surface-muted p-3 text-xs text-ink-muted">
+            <div className="mt-4 rounded-lg border border-line bg-surface-inset p-3 text-xs text-ink-muted">
               <p className="flex items-center gap-1 font-medium text-ink">
                 Pipeline
                 <IconArrowRight />
               </p>
               {isCombined ? (
                 <p className="mt-1">
-                  Snapshot JustWatch + TMDb → {combineMode === "UNION" ? "unione" : "intersezione"}
-                  → lista MDBList. Nessuna chiamata alle fonti.
+                  Snapshot JustWatch + TMDb → {combineMode === "UNION" ? "unione" : "intersezione"} →
+                  lista MDBList. Nessuna chiamata alle fonti.
                 </p>
               ) : isJustWatch ? (
                 <p className="mt-1">
-                  Snapshot JustWatch → preview source-only. Sync MDBList disabilitata di
-                  default: dry-run obbligatorio prima del primo run reale.
+                  Snapshot JustWatch → preview source-only. Sync MDBList disabilitata di default:
+                  dry-run obbligatorio prima del primo run reale.
                 </p>
               ) : (
                 <p className="mt-1">
-                  Snapshot TMDb → filtri locali → lista MDBList. I filtri locali non
-                  generano chiamate aggiuntive.
+                  Snapshot TMDb → filtri locali → lista MDBList. I filtri locali non generano
+                  chiamate aggiuntive.
                 </p>
               )}
             </div>
@@ -1406,6 +1963,61 @@ export default function CollectionEditPage() {
           </Card>
         </aside>
       </div>
+
+      <Drawer
+        open={previewDrawerOpen}
+        onClose={() => setPreviewDrawerOpen(false)}
+        title="Anteprima Risultati"
+        description={`Titoli valutati dalla regola · ${
+          collection.data?.name ?? "nuova collezione"
+        }`}
+        width="max-w-2xl"
+        testId="live-results-drawer"
+        footer={
+          <Button variant="secondary" onClick={() => setPreviewDrawerOpen(false)}>
+            Chiudi
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+            <StatusPill
+              label={`${formatNumber(liveEntries.filter((item) => item.direction === "add").length)} aggiunte`}
+              tone="success"
+            />
+            <StatusPill
+              label={`${formatNumber(liveEntries.filter((item) => item.direction === "remove").length)} rimozioni`}
+              tone="danger"
+            />
+            {preview.data?.snapshot_id ? (
+              <span className="font-mono text-[0.66rem] text-ink-faint">
+                snapshot {preview.data.snapshot_id.slice(0, 8)}
+              </span>
+            ) : null}
+          </div>
+          {snapshotLookup.isPending ? (
+            <p className="text-xs text-ink-muted">Caricamento titoli e identificativi…</p>
+          ) : null}
+          {liveEntries.length === 0 ? (
+            <p className="text-sm text-ink-muted">Nessun titolo nel piano corrente.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {liveEntries.map(({ direction, entry }) => (
+                <PreviewEntryRow
+                  key={`${direction}-${entry.label}`}
+                  entry={entry}
+                  direction={direction}
+                  snapshotByKey={snapshotByKey}
+                />
+              ))}
+            </ul>
+          )}
+          <p className="text-[0.68rem] text-ink-faint">
+            Gli identificativi provengono dal piano di sync (TMDb/IMDb). I titoli arrivano dallo
+            snapshot quando disponibili; TVDB compare solo se lo snapshot lo espone.
+          </p>
+        </div>
+      </Drawer>
     </>
   );
 }

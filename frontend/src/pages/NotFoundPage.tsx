@@ -10,7 +10,7 @@ export default function NotFoundPage() {
       </p>
       <Link
         to="/app"
-        className="mt-6 inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+        className="mt-6 inline-flex min-h-10 items-center rounded-lg cta-blue px-4 text-sm font-semibold"
       >
         Torna alla dashboard
       </Link>

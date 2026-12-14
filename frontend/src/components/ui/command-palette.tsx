@@ -54,6 +54,7 @@ export function CommandPalette({
       { id: "page:dashboard", group: "Pagine", label: "Dashboard", run: go("/app") },
       { id: "page:collections", group: "Pagine", label: "Collezioni", run: go("/app/collections") },
       { id: "page:bindings", group: "Pagine", label: "Binding MDBList", run: go("/app/bindings") },
+      { id: "page:rules", group: "Pagine", label: "Regole & Filtri", run: go("/app/rules") },
       { id: "page:sources", group: "Pagine", label: "Esplora Sorgenti", run: go("/app/sources") },
       { id: "page:providers", group: "Pagine", label: "Provider", run: go("/app/providers") },
       { id: "page:runs", group: "Pagine", label: "Storico Sync", run: go("/app/runs") },

@@ -16,7 +16,7 @@ import { originPresentation, type Tone } from "../../lib/status";
 import { IconBuilding, IconFilter, IconLayers, IconNode } from "./icons";
 
 const toneStyles: Record<Tone, string> = {
-  neutral: "border-line bg-surface-muted text-ink-muted",
+  neutral: "border-line bg-surface-muted/70 text-ink-muted",
   info: "border-accent/40 bg-accent-soft text-accent",
   success: "border-success/40 bg-success-soft text-success",
   warning: "border-warning/40 bg-warning-soft text-warning",

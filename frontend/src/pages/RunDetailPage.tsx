@@ -280,7 +280,7 @@ export default function RunDetailPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Run"
+        eyebrow="Run & Jobs"
         title={`Sync ${data.id.slice(0, 8)}`}
         description={`Binding ${data.binding_id.slice(0, 8)}`}
         meta={

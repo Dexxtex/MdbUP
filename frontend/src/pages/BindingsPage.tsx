@@ -39,6 +39,7 @@ import {
 } from "../components/ui/icons";
 import { useToast } from "../components/ui/toast";
 import { DiffSyncDrawer } from "../components/bindings/diff-sync-drawer";
+import { WorkspaceNav } from "../components/ui/workspace-nav";
 
 const SCHEDULE_OPTIONS: { value: ScheduleFrequency; label: string }[] = [
   { value: "MANUAL", label: "Manuale" },
@@ -123,7 +124,7 @@ function BindingCard({
   return (
     <article
       data-testid={`binding-card-${binding.id}`}
-      className="rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5"
+      className="rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -376,18 +377,20 @@ export default function BindingsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Sincronizzazione"
-        title="Binding"
+        eyebrow="Workspace"
+        title="Binding MDBList"
         description="Pipeline snapshot → diff engine → lista MDBList, con soglie e pianificazione modificabili inline."
         actions={
           <Link
             to="/app/bindings/new"
-            className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+            className="inline-flex min-h-10 items-center rounded-lg cta-blue px-4 text-sm font-semibold"
           >
             Nuovo binding
           </Link>
         }
       />
+
+      <WorkspaceNav />
 
       <Card className="mb-6">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -448,7 +451,7 @@ export default function BindingsPage() {
               action={
                 <Link
                   to="/app/bindings/new"
-                  className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+                  className="inline-flex min-h-10 items-center rounded-lg cta-blue px-4 text-sm font-semibold"
                 >
                   Crea il primo binding
                 </Link>

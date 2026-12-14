@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { JustWatchConnectorCard } from "../components/justwatch/connector-card";
-import { Card, PageHeader } from "../components/ui/primitives";
+import { Card, PageHeader, SectionLabel } from "../components/ui/primitives";
 import { useSources } from "../hooks/queries";
 
 function Step({
@@ -40,7 +40,29 @@ export default function HelpPage() {
 
       <div className="space-y-6" data-testid="help-page">
         <Card>
-          <h2 className="text-lg font-semibold text-ink">Inizia qui</h2>
+          <SectionLabel>In questo documento</SectionLabel>
+          <nav aria-label="Indice della guida" className="mt-2 flex flex-wrap gap-2 text-xs">
+            {[
+              ["#inizia", "Inizia qui"],
+              ["#provider-mapping", "Provider e mapping"],
+              ["#collezioni", "Collezioni e snapshot"],
+              ["#justwatch", "Regole JustWatch"],
+              ["#connettore", "Connettore JustWatch"],
+              ["#binding", "Binding e sync"],
+              ["#problemi", "Problemi comuni"],
+            ].map(([href, label]) => (
+              <a
+                key={href}
+                href={href}
+                className="inline-flex min-h-8 items-center rounded-full border border-line bg-surface-inset px-3 font-medium text-ink-muted hover:border-line-strong hover:text-ink"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+        </Card>
+        <Card>
+          <h2 id="inizia" className="text-lg font-semibold text-ink">Inizia qui</h2>
           <p className="mt-1 text-sm text-ink-muted">
             MdbUP non crea automaticamente provider, collezioni o liste: la configurazione
             iniziale è volutamente vuota. Le fonti (TMDb, JustWatch pubblico, ecc.) sono già
@@ -100,7 +122,7 @@ export default function HelpPage() {
         </Card>
 
         <Card>
-          <h2 className="text-lg font-semibold text-ink">Provider e mapping</h2>
+          <h2 id="provider-mapping" className="text-lg font-semibold text-ink">Provider e mapping</h2>
           <div className="mt-2 space-y-3 text-sm text-ink-muted">
             <p>
               Un <strong>provider</strong> è il servizio che vuoi monitorare (Netflix, Prime Video,
@@ -138,7 +160,7 @@ export default function HelpPage() {
         </Card>
 
         <Card>
-          <h2 className="text-lg font-semibold text-ink">Collezioni, snapshot e preview</h2>
+          <h2 id="collezioni" className="text-lg font-semibold text-ink">Collezioni, snapshot e preview</h2>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm text-ink-muted">
             <li>
               Crea una <strong>collezione</strong> dalla pagina Collezioni: catalogo, novità,
@@ -154,6 +176,12 @@ export default function HelpPage() {
             <li>
               Solo dopo la preview crea un <strong>binding</strong> verso una lista MDBList.
             </li>
+            <li>
+              La modifica di una collezione apre il <strong>workspace a due colonne</strong>:
+              a sinistra la regola e la valutazione live, a destra il target MDBList con
+              l&apos;anteprima dry-run del diff. “Applica &amp; Sincronizza” compare solo quando
+              esiste un binding.
+            </li>
           </ol>
           <p className="mt-3 text-sm text-ink-muted">
             Una preview non modifica mai la lista. Un dry-run reale richiede la credenziale
@@ -162,7 +190,7 @@ export default function HelpPage() {
         </Card>
 
         <Card>
-          <h2 className="text-lg font-semibold text-ink">JustWatch: regole speciali</h2>
+          <h2 id="justwatch" className="text-lg font-semibold text-ink">JustWatch: regole speciali</h2>
           <div className="mt-2 space-y-2 text-sm text-ink-muted">
             <p>
               JustWatch è un <strong>aggregatore</strong>: non dichiara la data di aggiunta al
@@ -184,7 +212,7 @@ export default function HelpPage() {
         {justwatch ? (
           <>
             <Card>
-              <h2 className="text-lg font-semibold text-ink">Connettore JustWatch</h2>
+              <h2 id="connettore" className="text-lg font-semibold text-ink">Connettore JustWatch</h2>
               <p className="mt-1 text-sm text-ink-muted">
                 JustWatch non richiede credenziali: il connettore è pubblico e l’unica regola è il
                 throttle locale (una richiesta al secondo) con cache dei risultati. Questa card
@@ -212,7 +240,7 @@ export default function HelpPage() {
         ) : null}
 
         <Card>
-          <h2 className="text-lg font-semibold text-ink">Binding e sincronizzazione</h2>
+          <h2 id="binding" className="text-lg font-semibold text-ink">Binding e sincronizzazione</h2>
           <div className="mt-2 space-y-2 text-sm text-ink-muted">
             <p>
               Un binding collega una collezione a una lista MDBList. La modalità
@@ -235,7 +263,7 @@ export default function HelpPage() {
         </Card>
 
         <Card>
-          <h2 className="text-lg font-semibold text-ink">Problemi comuni</h2>
+          <h2 id="problemi" className="text-lg font-semibold text-ink">Problemi comuni</h2>
           <dl className="mt-2 space-y-3 text-sm">
             <div>
               <dt className="font-semibold text-ink">“Provider non verificato”</dt>

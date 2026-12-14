@@ -15,6 +15,7 @@ import HelpPage from "../pages/HelpPage";
 import LoginPage from "../pages/LoginPage";
 import NotFoundPage from "../pages/NotFoundPage";
 import ProvidersPage from "../pages/ProvidersPage";
+import RulesPage from "../pages/RulesPage";
 import RunDetailPage from "../pages/RunDetailPage";
 import RunsPage from "../pages/RunsPage";
 import SettingsPage from "../pages/SettingsPage";
@@ -47,6 +48,7 @@ export default function App() {
             <Route path="bindings" element={<BindingsPage />} />
             <Route path="bindings/new" element={<BindingWizardPage />} />
             <Route path="bindings/:bindingId/edit" element={<BindingEditPage />} />
+            <Route path="rules" element={<RulesPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:runId" element={<RunDetailPage />} />
             <Route path="settings" element={<SettingsPage />} />

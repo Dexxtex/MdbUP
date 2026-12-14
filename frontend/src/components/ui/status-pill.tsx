@@ -23,7 +23,7 @@ import {
 import { IconAlert, IconCheck, IconClock, IconDot, IconX } from "./icons";
 
 const toneStyles: Record<Tone, string> = {
-  neutral: "border-line bg-surface-muted text-ink-muted",
+  neutral: "border-line bg-surface-muted/70 text-ink-muted",
   info: "border-accent/40 bg-accent-soft text-accent",
   success: "border-success/40 bg-success-soft text-success",
   warning: "border-warning/40 bg-warning-soft text-warning",
@@ -56,7 +56,7 @@ export function StatusPill({
       title={code}
       data-tone={tone}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.7rem] font-semibold tracking-tight",
         toneStyles[tone],
         className,
       )}

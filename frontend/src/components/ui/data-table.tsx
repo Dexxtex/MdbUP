@@ -45,7 +45,7 @@ export function DataTable<T>({
         {rows.map((row) => (
           <li
             key={rowKey(row)}
-            className="rounded-lg border border-line bg-surface-elevated p-4"
+            className="rounded-xl border border-line bg-surface p-4 shadow-card"
           >
             {cardActions ? (
               <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
@@ -76,7 +76,7 @@ export function DataTable<T>({
                   key={column.key}
                   scope="col"
                   className={cn(
-                    "px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-faint",
+                    "px-3 py-2.5 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-ink-faint",
                     column.className,
                   )}
                 >
@@ -89,7 +89,7 @@ export function DataTable<T>({
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
-                className="border-b border-line/70 transition-colors last:border-0 hover:bg-surface-muted/60"
+                className="border-b border-line/70 transition-colors last:border-0 hover:bg-surface-muted/40"
               >
                 {columns.map((column) => (
                   <td

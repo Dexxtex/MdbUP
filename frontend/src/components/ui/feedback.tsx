@@ -40,7 +40,7 @@ export function EmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-line-strong bg-surface/60 p-8 text-center">
+    <div className="rounded-xl border border-dashed border-line-strong bg-surface-inset/60 p-8 text-center">
       {icon ? (
         <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface-muted text-ink-muted">
           {icon}
@@ -113,7 +113,7 @@ export function StaleBanner({
   return (
     <div
       role="status"
-      className="mb-4 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-ink"
+      className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-ink"
     >
       <span className="font-medium text-warning">{label}:</span> ultimo aggiornamento{" "}
       {minutes <= 0 ? "pochi secondi" : `${minutes} minuti`} fa.

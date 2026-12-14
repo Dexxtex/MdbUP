@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   useBindings,
   useCatalogChanges,
@@ -8,6 +8,7 @@ import {
   useSources,
   useSystemStatus,
 } from "../hooks/queries";
+import { useStartRun } from "../hooks/mutations";
 import type {
   AlertSeverity,
   Binding,
@@ -30,7 +31,8 @@ import {
   StaleBanner,
   TableSkeleton,
 } from "../components/ui/feedback";
-import { Button, Card, PageHeader } from "../components/ui/primitives";
+import { Button, Card, PageHeader, SectionLabel } from "../components/ui/primitives";
+import { StatCard } from "../components/ui/stat-card";
 import {
   RunStatusPill,
   SnapshotQualityPill,
@@ -38,9 +40,10 @@ import {
   SourceStatusPill,
 } from "../components/ui/status-pill";
 import { Timestamp } from "../components/ui/time";
+import { IconActivity, IconClock, IconLayers, IconRefresh } from "../components/ui/icons";
 import { catalogChangeSourceLabel } from "../lib/catalog-changes";
-import { bindingScheduleLabel } from "../lib/collections";
-import { formatDate, formatNumber } from "../lib/format";
+import { bindingCollectionName, bindingScheduleLabel } from "../lib/collections";
+import { formatNumber } from "../lib/format";
 import { justWatchThrottleLabel } from "../lib/justwatch";
 
 const severityStyles: Record<AlertSeverity, string> = {
@@ -60,31 +63,6 @@ function alertSeverity(alert: DashboardAlert): AlertSeverity {
   return alert.severity === "error" || alert.severity === "warning"
     ? alert.severity
     : "info";
-}
-
-function KpiCard({
-  label,
-  value,
-  hint,
-  footer,
-  testId,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  footer?: ReactNode;
-  testId?: string;
-}) {
-  return (
-    <Card className="p-4 sm:p-5" testId={testId}>
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-ink">
-        {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-ink-muted">{hint}</p> : null}
-      {footer ? <div className="mt-3">{footer}</div> : null}
-    </Card>
-  );
 }
 
 function UsageMeter({
@@ -230,6 +208,8 @@ const sourceColumns: Column<DashboardSourceRow>[] = [
 
 export default function DashboardPage() {
   const [diffBinding, setDiffBinding] = useState<Binding | null>(null);
+  const navigate = useNavigate();
+  const startRun = useStartRun();
   const dashboard = useDashboard();
   const bindings = useBindings();
   const runs = useRuns({});
@@ -290,9 +270,30 @@ export default function DashboardPage() {
   );
   const recentChanges = catalogChanges.data?.items ?? [];
   const changeCounters = catalogChanges.data?.counters;
-  const apiToday = (usage.tmdb.today ?? 0) + (usage.mdblist.today ?? 0);
-  const apiEstimate =
-    (usage.tmdb.estimated_per_day ?? 0) + (usage.mdblist.estimated_per_day ?? 0);
+  const nextJobCandidates = [
+    ...bindingList
+      .filter((binding) => binding.enabled && binding.next_run_at)
+      .map((binding) => ({
+        at: binding.next_run_at as string,
+        label: bindingCollectionName(binding),
+        detail: `Sync ${bindingScheduleLabel(binding).toLowerCase()}`,
+      })),
+    ...catalogAcquisitions.map((acquisition) => ({
+      at: acquisition.next_acquire_at,
+      label: acquisition.collection_name,
+      detail: `Acquisizione · ${acquisition.provider_name}`,
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const nextJob = nextJobCandidates[0] ?? null;
+  const changesToday =
+    (changeCounters?.added_today ?? 0) + (changeCounters?.removed_today ?? 0);
+
+  const onSyncNow = (binding: Binding) => {
+    startRun.mutate(
+      { bindingId: binding.id, dryRun: true },
+      { onSuccess: (accepted) => navigate(`/app/runs/${accepted.run_id}`) },
+    );
+  };
 
   return (
     <>
@@ -315,57 +316,105 @@ export default function DashboardPage() {
 
       <div data-testid="dashboard" className="space-y-6">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard
-            label="Titoli nelle liste"
+          <StatCard
+            label="Collezioni dinamiche attive"
+            value={formatNumber(counters.collections)}
+            hint={`${formatNumber(counters.media)} titoli in catalogo · ${formatNumber(
+              counters.providers,
+            )} provider`}
+            icon={<IconLayers />}
+            tone="accent"
+            testId="dashboard-kpi-collections"
+          />
+          <StatCard
+            label="Titoli sincronizzati su MDBList"
             value={formatNumber(syncedTitles)}
-            hint={`${formatNumber(counters.media)} in catalogo · ${formatNumber(
-              counters.collections,
-            )} collezioni`}
-            testId="kpi-titles"
+            hint={`${formatNumber(activeBindings.length)} binding attivi · ${formatNumber(
+              pausedBindings,
+            )} in pausa`}
+            icon={<IconRefresh />}
+            tone="success"
+            testId="dashboard-kpi-synced"
           />
-          <KpiCard
-            label="Binding attivi"
-            value={formatNumber(activeBindings.length)}
-            hint={`${formatNumber(pausedBindings)} in pausa · ${formatNumber(
-              bindingList.length,
-            )} totali`}
-            testId="kpi-bindings"
+          <StatCard
+            label="Cambi rilevati oggi"
+            value={formatNumber(changesToday)}
+            hint={
+              changeCounters
+                ? `+${formatNumber(changeCounters.added_today)} entrati · −${formatNumber(
+                    changeCounters.removed_today,
+                  )} usciti`
+                : "Cambi catalogo non disponibili"
+            }
+            icon={<IconActivity />}
+            tone="warning"
+            testId="dashboard-kpi-changes"
           />
-          <KpiCard
-            label="Richieste API oggi"
-            value={formatNumber(apiToday)}
-            hint={`Stima ${formatNumber(Math.round(apiEstimate))}/giorno`}
-            testId="kpi-api-usage"
-          />
-          <KpiCard
-            label="Ultimo backup"
+          <StatCard
+            label="Prossimo job schedulato"
             value={
-              backup?.last_valid_at ?? backup?.last_backup_at
-                ? formatDate(backup.last_valid_at ?? backup.last_backup_at)
-                : "—"
+              nextJob ? (
+                <Timestamp value={nextJob.at} className="text-2xl font-semibold" withRelative={false} />
+              ) : (
+                "—"
+              )
             }
             hint={
-              backup?.last_valid_at ?? backup?.last_backup_at
-                ? undefined
-                : "Stato backup non disponibile (endpoint /system/status)"
+              nextJob
+                ? `${nextJob.label} · ${nextJob.detail}`
+                : "Nessuna esecuzione pianificata"
             }
-            footer={
-              backup?.last_valid_at ?? backup?.last_backup_at ? (
-                <Timestamp
-                  value={backup.last_valid_at ?? backup.last_backup_at}
-                  className="text-sm"
-                />
-              ) : null
-            }
-            testId="kpi-backup"
+            icon={<IconClock />}
+            tone="neutral"
+            testId="dashboard-kpi-next-job"
           />
         </div>
 
-        <BindingsGrid
-          bindings={bindingList}
-          runs={runList}
-          onOpenDiff={(binding) => setDiffBinding(binding)}
-        />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <BindingsGrid
+            bindings={bindingList}
+            runs={runList}
+            onOpenDiff={(binding) => setDiffBinding(binding)}
+            onSyncNow={onSyncNow}
+          />
+          <Card className="flex flex-col p-0" testId="dashboard-recent-runs">
+            <div className="border-b border-line px-4 py-3">
+              <SectionLabel as="h2">Ultime esecuzioni</SectionLabel>
+              <p className="mt-1 text-xs text-ink-muted">Sync e dry-run più recenti.</p>
+            </div>
+            {runList.length === 0 ? (
+              <p className="px-4 py-6 text-xs text-ink-muted">
+                Nessuna esecuzione registrata.
+              </p>
+            ) : (
+              <ul className="divide-y divide-line/70">
+                {[...runList]
+                  .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                  .slice(0, 6)
+                  .map((run) => (
+                    <li key={run.id} className="flex items-start gap-2 px-4 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={`/app/runs/${run.id}`}
+                          className="block truncate text-xs font-medium text-ink hover:text-accent"
+                        >
+                          {run.collection_name ?? run.id.slice(0, 8)}
+                        </Link>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.66rem] text-ink-muted">
+                          <RunStatusPill status={run.status} />
+                          <span className="tabular-nums">
+                            <span className="text-success">+{formatNumber(run.to_add_count)}</span>{" "}
+                            <span className="text-danger">−{formatNumber(run.to_remove_count)}</span>
+                          </span>
+                        </p>
+                      </div>
+                      <Timestamp value={run.created_at} className="text-[0.62rem] text-ink-faint" withRelative={false} />
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </Card>
+        </div>
 
         <DiffSyncDrawer
           binding={diffBinding}
@@ -377,7 +426,7 @@ export default function DashboardPage() {
           <Card testId="dashboard-catalog-changes">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-ink">Ultimi cambi catalogo IT</h2>
+                <h2 className="text-lg font-semibold text-ink">Ultimi cambi catalogo</h2>
                 <p className="text-sm text-ink-muted">
                   Entrate e uscite rilevate nelle ultime 24 ore.
                 </p>
@@ -567,6 +616,17 @@ export default function DashboardPage() {
             <p className="mt-3 text-xs text-ink-faint">
               Stima basata su {formatNumber(usage.active_bindings)} binding attivi e sulle
               dimensioni degli snapshot; il conteggio “oggi” è reale.
+            </p>
+            <p className="mt-2 text-xs text-ink-faint">
+              Ultimo backup:{" "}
+              {backup?.last_valid_at ?? backup?.last_backup_at ? (
+                <Timestamp
+                  value={backup.last_valid_at ?? backup.last_backup_at}
+                  className="text-xs"
+                />
+              ) : (
+                "stato non disponibile"
+              )}
             </p>
           </Card>
 

@@ -5,7 +5,7 @@ import { useBootstrap } from "../hooks/mutations";
 import { ErrorState } from "../components/ui/feedback";
 import { Button, Card, Field, Input } from "../components/ui/primitives";
 import { ThemeToggle } from "../components/ui/theme-toggle";
-import { IconShield } from "../components/ui/icons";
+import { IconLogoMark } from "../components/ui/icons";
 import { bootstrapSchema, type BootstrapValues } from "../lib/validation";
 
 export default function BootstrapPage() {
@@ -41,11 +41,14 @@ export default function BootstrapPage() {
       </div>
 
       <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-contrast">
-            <IconShield />
+        <div className="mb-6 flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white">
+            <IconLogoMark />
           </span>
           <span className="text-lg font-semibold tracking-tight">MdbUP</span>
+          <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[0.58rem] font-semibold tabular-nums text-accent">
+            bootstrap
+          </span>
         </div>
         <h1 className="mb-1 text-2xl font-semibold text-ink">
           Configura l&apos;amministratore

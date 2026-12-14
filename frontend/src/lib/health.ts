@@ -6,10 +6,17 @@ import type {
 } from "../api/types";
 
 export interface HealthItem {
-  key: "api" | "worker" | "tmdb" | "mdblist" | "tvdb";
+  key: "api" | "worker" | "tmdb" | "mdblist" | "tvdb" | "justwatch";
   label: string;
   state: HealthState;
   detail: string;
+}
+
+/** Riga minimale di una fonte (Source o DashboardSourceRow). */
+export interface HealthSourceLike {
+  key: string;
+  status: string;
+  status_message?: string | null;
 }
 
 const OK_VALUES = new Set(["ok", "healthy", "up", "connected", "ready", "online"]);
@@ -88,10 +95,12 @@ export function deriveHealth({
   apiState,
   status,
   sources,
+  sourceRows,
 }: {
   apiState: HealthState;
   status: SystemStatus | null;
   sources?: readonly DashboardSourceRow[];
+  sourceRows?: readonly HealthSourceLike[];
 }): HealthItem[] {
   const health = status?.health;
   const worker = pickService(status, ["worker", "celery"]);
@@ -104,11 +113,21 @@ export function deriveHealth({
       : health?.worker === false
         ? "error"
         : fromService(worker);
+  const rowState = (needle: string): HealthState => {
+    const row = sourceRows?.find((item) => item.key.toLowerCase().includes(needle));
+    if (!row) return "unknown";
+    return healthStateFromValue(row.status);
+  };
+  const justwatchRow = sourceRows?.find((item) => item.key.toLowerCase().includes("justwatch"));
+  const justwatchState = rowState("justwatch");
+
   const tmdbState: HealthState = health?.tmdb
     ? healthStateFromValue(health.tmdb)
     : tmdb
       ? fromService(tmdb)
-      : fromSource(sources, "tmdb");
+      : rowState("tmdb") !== "unknown"
+        ? rowState("tmdb")
+        : fromSource(sources, "tmdb");
   const mdblistState: HealthState = health?.mdblist
     ? healthStateFromValue(health.mdblist)
     : mdblist
@@ -118,7 +137,9 @@ export function deriveHealth({
     ? healthStateFromValue(health.tvdb)
     : tvdb
       ? fromService(tvdb)
-      : fromSource(sources, "tvdb");
+      : rowState("tvdb") !== "unknown"
+        ? rowState("tvdb")
+        : fromSource(sources, "tvdb");
 
   return [
     {
@@ -126,6 +147,12 @@ export function deriveHealth({
       label: "API",
       state: apiState,
       detail: apiState === "ok" ? "Sessione attiva" : "Sessione non disponibile",
+    },
+    {
+      key: "justwatch",
+      label: "JustWatch",
+      state: justwatchState,
+      detail: justwatchRow?.status_message ?? "Stato JustWatch non disponibile",
     },
     {
       key: "worker",
@@ -147,7 +174,7 @@ export function deriveHealth({
     },
     {
       key: "tvdb",
-      label: "TheTVDB",
+      label: "TVDB",
       state: tvdbState,
       detail: serviceDetail(tvdb, "Stato TheTVDB non disponibile"),
     },

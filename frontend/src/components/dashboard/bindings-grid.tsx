@@ -1,39 +1,41 @@
 import { Link } from "react-router-dom";
 
 import type { Binding, Run } from "../../api/types";
-import { bindingCollectionName, bindingTargetName } from "../../lib/collections";
+import { bindingCollectionName, bindingScheduleLabel, bindingTargetName } from "../../lib/collections";
 import { formatNumber } from "../../lib/format";
-import { Button, Card } from "../ui/primitives";
+import { Button, Card, SectionLabel } from "../ui/primitives";
 import { RunStatusPill } from "../ui/status-pill";
 import { Timestamp } from "../ui/time";
 
 /**
  * Griglia collezioni/binding della dashboard: stato del binding, saldo
- * dell'ultimo run (+N / −N) e azioni rapide a un click (anteprima diff, apri).
+ * dell'ultimo run (+N / −N) e azioni rapide (sync, anteprima diff, regole).
  */
 export function BindingsGrid({
   bindings,
   runs,
   onOpenDiff,
+  onSyncNow,
 }: {
   bindings: readonly Binding[];
   runs: readonly Run[];
   onOpenDiff: (binding: Binding) => void;
+  onSyncNow?: (binding: Binding) => void;
 }) {
   if (bindings.length === 0) {
     return (
       <Card testId="dashboard-bindings">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-ink">Collezioni &amp; binding MDBList</h2>
-            <p className="text-sm text-ink-muted">
+            <SectionLabel as="h2">Collezioni dinamiche &amp; binding MDBList</SectionLabel>
+            <p className="mt-1 text-sm text-ink-muted">
               Nessun binding: collega una collezione a una lista MDBList per vederla qui con lo
               stato di sincronizzazione.
             </p>
           </div>
           <Link
             to="/app/bindings/new"
-            className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+            className="inline-flex min-h-9 items-center rounded-lg cta-blue px-3 text-xs font-semibold"
           >
             Nuovo binding
           </Link>
@@ -52,12 +54,12 @@ export function BindingsGrid({
     <section data-testid="dashboard-bindings" aria-label="Collezioni e binding MDBList">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold text-ink">Collezioni &amp; binding MDBList</h2>
-          <p className="text-sm text-ink-muted">
+          <SectionLabel as="h2">Collezioni dinamiche &amp; binding MDBList</SectionLabel>
+          <p className="mt-1 text-sm text-ink-muted">
             Stato di ogni lista collegata e saldo dell&apos;ultimo run.
           </p>
         </div>
-        <Link to="/app/bindings" className="text-sm font-medium text-accent underline">
+        <Link to="/app/bindings" className="text-xs font-semibold text-accent underline">
           Tutti i binding
         </Link>
       </div>
@@ -70,7 +72,7 @@ export function BindingsGrid({
             <article
               key={binding.id}
               data-testid={`dashboard-binding-${binding.id}`}
-              className="flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card"
+              className="flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -84,53 +86,82 @@ export function BindingsGrid({
                 <span
                   className={
                     binding.enabled
-                      ? "rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-[0.65rem] font-medium text-success"
-                      : "rounded-full border border-line bg-surface-muted px-2 py-0.5 text-[0.65rem] font-medium text-ink-muted"
+                      ? "inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-[0.62rem] font-semibold text-success"
+                      : "inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-[0.62rem] font-semibold text-ink-muted"
                   }
                 >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      binding.enabled
+                        ? "h-1.5 w-1.5 rounded-full bg-success"
+                        : "h-1.5 w-1.5 rounded-full bg-ink-faint"
+                    }
+                  />
                   {binding.enabled ? "attivo" : "in pausa"}
                 </span>
               </div>
 
               <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <span className="rounded border border-line bg-surface-muted px-1.5 py-0.5 font-mono text-[0.65rem]">
+                <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5 font-mono text-[0.62rem]">
                   {binding.mode}
                 </span>
+                <span>{bindingScheduleLabel(binding)}</span>
                 {lastRun ? <RunStatusPill status={lastRun.status} /> : null}
-                {toAdd != null || toRemove != null ? (
-                  <span className="tabular-nums">
-                    <span className="font-semibold text-success">+{formatNumber(toAdd ?? 0)}</span>{" "}
-                    <span className="font-semibold text-danger">−{formatNumber(toRemove ?? 0)}</span>
-                  </span>
-                ) : (
-                  <span>nessun run</span>
-                )}
-              </p>
-              <p className="mt-1 text-xs text-ink-faint">
-                {lastRun?.finished_at ?? lastRun?.created_at ? (
-                  <>
-                    Ultimo sync:{" "}
-                    <Timestamp value={lastRun.finished_at ?? lastRun.created_at} className="text-xs" />
-                  </>
-                ) : (
-                  "Mai sincronizzato"
-                )}
               </p>
 
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-3 flex items-baseline gap-3 rounded-lg border border-line bg-surface-inset px-3 py-2">
+                <span className="text-xs text-ink-faint">Ultimo diff</span>
+                {toAdd != null || toRemove != null ? (
+                  <span className="flex items-baseline gap-2 tabular-nums">
+                    <span className="text-base font-semibold text-success">
+                      +{formatNumber(toAdd ?? 0)}
+                    </span>
+                    <span className="text-base font-semibold text-danger">
+                      −{formatNumber(toRemove ?? 0)}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-ink-muted">nessun run</span>
+                )}
+                <span className="ml-auto text-[0.66rem] text-ink-faint">
+                  {lastRun?.finished_at ?? lastRun?.created_at ? (
+                    <Timestamp value={lastRun.finished_at ?? lastRun.created_at} className="text-[0.66rem]" />
+                  ) : (
+                    "Mai sincronizzato"
+                  )}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-1.5">
                 <Button
-                  variant="secondary"
                   size="sm"
+                  variant="secondary"
                   data-testid={`dashboard-diff-${binding.id}`}
                   onClick={() => onOpenDiff(binding)}
                 >
                   Anteprima diff
                 </Button>
+                {onSyncNow ? (
+                  <Button
+                    size="sm"
+                    data-testid={`dashboard-sync-${binding.id}`}
+                    disabled={!binding.enabled}
+                    title={
+                      binding.enabled
+                        ? "Avvia un dry-run per questo binding"
+                        : "Binding in pausa"
+                    }
+                    onClick={() => onSyncNow(binding)}
+                  >
+                    Sync Ora
+                  </Button>
+                ) : null}
                 <Link
-                  to={`/app/collections/${binding.collection_id}`}
-                  className="inline-flex min-h-9 items-center rounded-md border border-line bg-surface-elevated px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-surface-muted"
+                  to={`/app/collections/${binding.collection_id}/edit`}
+                  className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-muted hover:text-ink"
                 >
-                  Apri collezione
+                  Modifica Regole
                 </Link>
               </div>
             </article>

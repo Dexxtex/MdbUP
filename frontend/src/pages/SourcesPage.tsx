@@ -9,7 +9,7 @@ import {
   useStaticItemsMany,
 } from "../hooks/queries";
 import { EmptyState, ErrorState, InlineNotice, Skeleton } from "../components/ui/feedback";
-import { Button, Card, Input, PageHeader } from "../components/ui/primitives";
+import { Button, Card, Input, PageHeader, SectionLabel } from "../components/ui/primitives";
 import { Kbd } from "../components/ui/kbd";
 import { TabPanel, Tabs } from "../components/ui/tabs";
 import { StatusPill } from "../components/ui/status-pill";
@@ -161,6 +161,14 @@ export default function SourcesPage() {
         eyebrow="Sorgenti"
         title="Esplora Sorgenti"
         description="Cerca titoli su TMDb, TheTVDB e JustWatch e aggiungili alle collezioni statiche senza spostarti dalla ricerca."
+        actions={
+          <Link
+            to="/app/collections/new?source=static"
+            className="inline-flex min-h-10 items-center rounded-lg border border-line bg-surface-elevated px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
+          >
+            Nuova collezione statica
+          </Link>
+        }
       />
 
       {collections.isSuccess && staticCollections.length === 0 ? (
@@ -180,7 +188,15 @@ export default function SourcesPage() {
         </Card>
       ) : null}
 
-      <Card className="mb-6" testId="source-search-card">
+      <Card className="mb-5 overflow-hidden p-0" testId="source-search-card">
+        <div className="border-b border-line bg-surface-elevated/40 px-5 py-4">
+          <SectionLabel>Sorgenti titoli</SectionLabel>
+          <p className="mt-1 text-sm text-ink-muted">
+            La ricerca non salva nulla: l&apos;aggiunta avviene solo con il pulsante della
+            collezione di destinazione.
+          </p>
+        </div>
+        <div className="p-5">
         <Tabs
           tabs={SOURCE_TABS}
           value={tab}
@@ -225,6 +241,7 @@ export default function SourcesPage() {
                 : "TMDb restituisce id TMDb e poster; l'anteprima non salva nulla finché non aggiungi."}
           </p>
         </TabPanel>
+        </div>
       </Card>
 
       {search.isError ? (
@@ -254,19 +271,30 @@ export default function SourcesPage() {
             <article
               key={key}
               data-testid={`source-result-${item.tmdb_id ?? item.tvdb_id ?? item.title}`}
-              className="flex gap-3 rounded-xl border border-line bg-surface p-3 shadow-card"
+              className="flex gap-3 rounded-xl border border-line bg-surface p-3 shadow-card transition-colors hover:border-line-strong"
             >
               <PosterThumb url={item.poster_url} title={item.title} />
               <div className="min-w-0 flex-1">
-                <h3 className="truncate text-sm font-semibold text-ink">{item.title}</h3>
-                <p className="text-xs text-ink-muted">
-                  {item.year ?? "—"} ·{" "}
-                  {itemMediaType(item, tab) === "MOVIE" ? "Film" : "Serie"} ·{" "}
-                  <span className="font-mono">
+                <h3 className="truncate text-sm font-semibold text-ink" title={item.title}>
+                  {item.title}
+                </h3>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-ink-muted">
+                  <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5">
+                    {item.year ?? "—"}
+                  </span>
+                  <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5">
+                    {itemMediaType(item, tab) === "MOVIE" ? "Film" : "Serie"}
+                  </span>
+                  <span className="rounded border border-accent/25 bg-accent-soft px-1.5 py-0.5 font-mono text-accent">
                     {source === "tvdb"
                       ? `tvdb:${item.tvdb_id ?? "—"}`
                       : `tmdb:${item.tmdb_id ?? "—"}`}
                   </span>
+                  {item.imdb_id ? (
+                    <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5 font-mono">
+                      imdb:{item.imdb_id}
+                    </span>
+                  ) : null}
                 </p>
                 {item.overview ? (
                   <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{item.overview}</p>

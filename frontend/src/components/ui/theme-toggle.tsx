@@ -16,7 +16,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       title={label}
       onClick={toggleTheme}
       className={cn(
-        "inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface text-ink-muted transition-colors",
+        "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface-elevated text-ink-muted transition-colors",
         "hover:border-line-strong hover:text-ink",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-page",
         className,

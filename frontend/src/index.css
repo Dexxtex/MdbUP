@@ -3,36 +3,41 @@
 @tailwind utilities;
 
 /*
- * Token del tema. `:root` è il tema scuro (default del prodotto); `.light` è
- * l'override applicato da ThemeProvider. I valori sono canali RGB per
- * permettere le varianti di opacità di Tailwind (`bg-surface/80`).
+ * Token del tema. `:root` è il tema scuro (default del prodotto: obsidian
+ * control plane); `.light` è l'override applicato da ThemeProvider. I valori
+ * sono canali RGB per permettere le varianti di opacità di Tailwind
+ * (`bg-surface/80`).
  */
 @layer base {
   :root {
     color-scheme: dark;
 
-    --page: 8 10 14;
-    --surface: 16 19 25;
-    --surface-elevated: 22 26 34;
-    --surface-muted: 30 35 45;
-    --line: 42 48 60;
-    --line-strong: 64 73 90;
-    --ink: 233 238 246;
-    --ink-muted: 158 168 184;
-    --ink-faint: 116 126 142;
-    --ink-inverted: 7 11 19;
-    --accent: 110 168 254;
-    --accent-strong: 78 140 245;
-    --accent-soft: 26 48 84;
-    --accent-contrast: 6 12 24;
-    --success: 74 222 160;
-    --success-soft: 15 54 42;
-    --warning: 251 191 36;
-    --warning-soft: 62 45 9;
-    --danger: 248 113 113;
-    --danger-soft: 68 22 26;
-    --info: 125 211 252;
-    --info-soft: 16 50 68;
+    /* Superfici obsidian: pagina #090D16, card #111827, pannelli #131B2E. */
+    --page: 9 13 22;
+    --sidebar: 10 15 26;
+    --surface: 17 24 39;
+    --surface-elevated: 19 27 46;
+    --surface-inset: 12 18 32;
+    --surface-muted: 23 32 52;
+    /* 1px hairline ≈ rgba(255,255,255,0.08) sopra #111827. */
+    --line: 30 40 58;
+    --line-strong: 51 65 85;
+    --ink: 241 245 249;
+    --ink-muted: 148 163 184;
+    --ink-faint: 100 116 139;
+    --ink-inverted: 9 13 22;
+    --accent: 59 130 246;
+    --accent-strong: 37 99 235;
+    --accent-soft: 28 55 105;
+    --accent-contrast: 255 255 255;
+    --success: 16 185 129;
+    --success-soft: 8 51 41;
+    --warning: 245 158 11;
+    --warning-soft: 58 40 10;
+    --danger: 239 68 68;
+    --danger-soft: 62 23 27;
+    --info: 96 165 250;
+    --info-soft: 25 49 94;
 
     --brand-50: 24 40 68;
     --brand-100: 30 52 88;
@@ -47,10 +52,12 @@
     color-scheme: light;
 
     --page: 246 248 251;
+    --sidebar: 255 255 255;
     --surface: 255 255 255;
     --surface-elevated: 255 255 255;
+    --surface-inset: 248 250 252;
     --surface-muted: 241 244 249;
-    --line: 222 228 237;
+    --line: 226 232 240;
     --line-strong: 190 200 214;
     --ink: 15 23 42;
     --ink-muted: 71 85 105;
@@ -78,8 +85,15 @@
     --brand-800: 30 64 175;
   }
 
+  html {
+    background-color: rgb(var(--page));
+  }
+
   body {
     @apply bg-page text-ink antialiased;
+    /* Ogni numero, conteggio, ID e timestamp è a larghezza fissa. */
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   :focus-visible {
@@ -97,6 +111,59 @@
   }
 }
 
+@layer components {
+  /* Etichetta di sezione compatta: uppercase, tracking ampio, colore muted. */
+  .section-label {
+    @apply text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-ink-faint;
+  }
+
+  /* Gradiente del CTA di conferma sync (smeraldo → blu). */
+  .cta-sync {
+    background-image: linear-gradient(90deg, #047857 0%, #0f766e 45%, #1d4ed8 100%);
+    color: #ffffff;
+    transition: filter 140ms ease;
+  }
+  .cta-sync:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .cta-sync:disabled {
+    filter: saturate(0.5) brightness(0.8);
+    opacity: 0.7;
+  }
+
+  /* Gradiente del CTA primario blu (azioni principali). */
+  .cta-blue {
+    background-image: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%);
+    color: #ffffff;
+    transition: filter 140ms ease;
+  }
+  .cta-blue:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  /* Pannello interno alle card (righe criteri, box target). */
+  .inner-panel {
+    @apply rounded-xl border border-line bg-surface-inset;
+  }
+
+  /* Alone discreto sul bordo di una card evidenziata. */
+  .ring-emerald {
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--success) / 0.35),
+      0 18px 40px -30px rgb(16 185 129 / 0.35);
+  }
+  .ring-blue {
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--accent) / 0.35),
+      0 18px 40px -30px rgb(59 130 246 / 0.4);
+  }
+  .ring-amber {
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--warning) / 0.35),
+      0 18px 40px -30px rgb(245 158 11 / 0.35);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -107,7 +174,6 @@
     scroll-behavior: auto !important;
   }
 }
-
 
 /* Native progress bars keep CSP `style-src 'self'` (no inline width styles). */
 .meter {
@@ -121,20 +187,72 @@
   appearance: none;
 }
 .meter::-webkit-progress-bar {
-  background: var(--surface-muted);
+  background: rgb(var(--surface-muted));
   border-radius: 9999px;
 }
 .meter::-webkit-progress-value {
-  background: var(--accent);
+  background: rgb(var(--accent));
   border-radius: 9999px;
 }
 .meter::-moz-progress-bar {
-  background: var(--accent);
+  background: rgb(var(--accent));
   border-radius: 9999px;
 }
 .meter-danger::-webkit-progress-value {
-  background: var(--danger);
+  background: rgb(var(--danger));
 }
 .meter-danger::-moz-progress-bar {
-  background: var(--danger);
+  background: rgb(var(--danger));
+}
+.meter-success::-webkit-progress-value {
+  background: rgb(var(--success));
+}
+.meter-success::-moz-progress-bar {
+  background: rgb(var(--success));
+}
+
+/* Range slider dei criteri (voto medio, ecc.). */
+input[type="range"].slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 0.35rem;
+  border-radius: 9999px;
+  background: rgb(var(--surface-muted));
+  outline: none;
+}
+input[type="range"].slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  background: rgb(var(--accent));
+  border: 2px solid rgb(var(--page));
+  box-shadow: 0 0 0 1px rgb(var(--accent));
+  cursor: pointer;
+}
+input[type="range"].slider::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  background: rgb(var(--accent));
+  border: 2px solid rgb(var(--page));
+  cursor: pointer;
+}
+
+/* Scrollbar discreta in tema scuro. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-strong));
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
 }

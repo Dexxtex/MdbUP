@@ -2,12 +2,15 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useBindings, useCollections, useProviderCatalog, useProviders } from "../hooks/queries";
 import {
+  useAcquireProviderCollections,
   useCreateProvider,
   useDeleteCollection,
   useDeleteProvider,
 } from "../hooks/mutations";
 import type {
+  Binding,
   Collection,
+  MediaType,
   Provider,
   ProviderCandidate,
   ProviderCreatePayload,
@@ -26,6 +29,7 @@ import {
   Field,
   Input,
   PageHeader,
+  SectionLabel,
   ToggleChip,
 } from "../components/ui/primitives";
 import { StatusPill } from "../components/ui/status-pill";
@@ -39,7 +43,8 @@ import {
   filterCatalogCandidates,
   type CatalogMediaKind,
 } from "../lib/provider-catalog-filter";
-import { IconBuilding, IconGrid, IconLayers, IconTrash } from "../components/ui/icons";
+import { IconGrid, IconLayers, IconRefresh, IconTrash } from "../components/ui/icons";
+import { useToast } from "../components/ui/toast";
 import { ProviderMatrix } from "../components/providers/provider-matrix";
 import { useCountry } from "../app/country-context";
 import { withCountry } from "../lib/country-url";
@@ -60,6 +65,16 @@ const KNOWN_PROVIDERS = [
 
 /** Etichette dei contenuti del selettore, per chiave del filtro catalogo. */
 const MEDIA_LABELS = { movie: "Film", tv: "Serie TV" } as const;
+
+/** Filtri di stato applicati alla lista/card dei provider configurati. */
+const STATUS_FILTERS = [
+  { value: "all", label: "Tutti" },
+  { value: "stale", label: "Snapshot mancanti/scaduti" },
+  { value: "active-bindings", label: "Solo binding attivi" },
+  { value: "error", label: "In errore" },
+] as const;
+
+type ProviderStatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 
 /** Etichette dei tipi di offerta JustWatch; un codice sconosciuto resta grezzo. */
 const PAYMENT_LABELS: Record<string, string> = {
@@ -132,27 +147,6 @@ function freshnessByProvider(collections: readonly Collection[]): Map<string, Sn
   return result;
 }
 
-function MappingCell({
-  movieId,
-  showId,
-}: {
-  movieId: string | null | undefined;
-  showId: string | null | undefined;
-}) {
-  return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span className="text-ink-muted">
-        Film:{" "}
-        <span className="font-mono text-ink">{movieId ?? "—"}</span>
-      </span>
-      <span className="text-ink-muted">
-        Serie:{" "}
-        <span className="font-mono text-ink">{showId ?? "—"}</span>
-      </span>
-    </div>
-  );
-}
-
 function justwatchCoverageLabel(provider: Provider): string {
   if (provider.justwatch_movie_covered && provider.justwatch_tv_covered) return "Film e serie";
   if (provider.justwatch_movie_covered) return "Film";
@@ -160,27 +154,20 @@ function justwatchCoverageLabel(provider: Provider): string {
   return "—";
 }
 
-function JustWatchMappingCell({ provider }: { provider: Provider }) {
-  if (!hasJustWatchMapping(provider)) {
-    return <span className="text-xs text-ink-faint">Non mappato</span>;
+function ProviderLogo({ provider }: { provider: Provider }) {
+  if (provider.logo_url) {
+    return (
+      <img
+        src={provider.logo_url}
+        alt=""
+        className="h-10 w-10 shrink-0 rounded-lg border border-line bg-surface-muted object-contain p-1"
+      />
+    );
   }
   return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span className="text-ink-muted">
-        ID: <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
-      </span>
-      <span className="text-ink-muted">
-        Contenuto: <span className="text-ink">{justwatchCoverageLabel(provider)}</span>
-      </span>
-      <span className="text-ink-muted">
-        Offerte:{" "}
-        <span className="text-ink">
-          {provider.justwatch_monetization_types.length > 0
-            ? provider.justwatch_monetization_types.join(", ")
-            : "—"}
-        </span>
-      </span>
-    </div>
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent-soft text-sm font-semibold text-accent">
+      {provider.name.slice(0, 2).toUpperCase()}
+    </span>
   );
 }
 
@@ -188,16 +175,22 @@ function ProviderCard({
   provider,
   freshness,
   collections,
+  bindings,
   onDelete,
   onDeleteCollection,
+  onSync,
+  syncing,
   deleting,
   deletingCollectionId,
 }: {
   provider: Provider;
   freshness: SnapshotFreshness | undefined;
   collections: readonly Collection[];
+  bindings: readonly Binding[];
   onDelete: (provider: Provider) => void;
   onDeleteCollection: (collection: Collection) => void;
+  onSync: (provider: Provider) => void;
+  syncing: boolean;
   deleting: boolean;
   deletingCollectionId: string | null;
 }) {
@@ -207,91 +200,107 @@ function ProviderCard({
     collections.length,
     freshness?.collections ?? 0,
   );
+  const activeBindings = bindings.filter(
+    (binding) => binding.enabled && collections.some((item) => item.id === binding.collection_id),
+  ).length;
+  const hasCollections = collections.length > 0;
+  const offerLabel =
+    provider.justwatch_monetization_types.length > 0
+      ? provider.justwatch_monetization_types.join(", ")
+      : "Offerte non dichiarate";
+
   return (
     <article
       data-testid={`provider-card-${provider.slug}`}
-      className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4 shadow-card"
+      className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-base font-semibold text-ink">{provider.name}</h3>
-          <p className="text-xs text-ink-muted">
-            {provider.kind} · {provider.country_code}
+        <div className="flex min-w-0 items-center gap-3">
+          <ProviderLogo provider={provider} />
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-semibold text-ink">{provider.name}</h3>
+            <p className="text-xs text-ink-muted">
+              {provider.kind} · {provider.country_code} ·{" "}
+              {formatNumber(linkedCollections)} collezioni
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <StatusPill
+            label={activeBindings > 0 ? `${formatNumber(activeBindings)} binding` : "Nessun binding"}
+            tone={activeBindings > 0 ? "success" : "neutral"}
+          />
+          {freshness?.stale || !freshness?.lastValidAt ? (
+            <StatusPill label="Snapshot da aggiornare" tone="warning" />
+          ) : (
+            <StatusPill label="Snapshot valido" tone="success" />
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-lg border border-line bg-surface-inset p-2.5">
+          <SectionLabel>JustWatch ID</SectionLabel>
+          <p className="mt-1 font-mono text-sm font-semibold text-ink">
+            {provider.justwatch_provider_id ?? "—"}
+          </p>
+          <p className="mt-0.5 text-[0.66rem] text-ink-muted">
+            {justwatchCoverageLabel(provider)} · {offerLabel}
           </p>
         </div>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink-muted">
-          <IconBuilding />
-        </span>
+        <div className="rounded-lg border border-line bg-surface-inset p-2.5">
+          <SectionLabel>TMDb ID</SectionLabel>
+          <p className="mt-1 font-mono text-sm font-semibold text-ink">
+            {provider.tmdb_provider_id_movie ?? "—"} / {provider.tmdb_provider_id_tv ?? "—"}
+          </p>
+          <p className="mt-0.5 text-[0.66rem] text-ink-muted">
+            Film / Serie TV (due mapping separati)
+          </p>
+        </div>
       </div>
 
-      <div className="space-y-2">
-        {hasJustWatchMapping(provider) ||
-        provider.tmdb_provider_id_movie != null ||
-        provider.tmdb_provider_id_tv != null ? (
-          <div>
-            <p className="mb-1 text-xs font-medium text-ink-muted">Mapping</p>
-            <div className="space-y-1 text-xs">
-              {hasJustWatchMapping(provider) && provider.justwatch_movie_covered ? (
-                <p className="text-ink-muted">
-                  JustWatch · Film —{" "}
-                  <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
-                </p>
-              ) : null}
-              {hasJustWatchMapping(provider) && provider.justwatch_tv_covered ? (
-                <p className="text-ink-muted">
-                  JustWatch · Serie TV —{" "}
-                  <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
-                </p>
-              ) : null}
-              {provider.tmdb_provider_id_movie != null ? (
-                <p className="text-ink-muted">
-                  TMDb · Film —{" "}
-                  <span className="font-mono text-ink">{provider.tmdb_provider_id_movie}</span>
-                </p>
-              ) : null}
-              {provider.tmdb_provider_id_tv != null ? (
-                <p className="text-ink-muted">
-                  TMDb · Serie TV —{" "}
-                  <span className="font-mono text-ink">{provider.tmdb_provider_id_tv}</span>
-                </p>
-              ) : null}
-            </div>
-          </div>
+      <div className="space-y-1 text-xs">
+        {provider.tmdb_provider_id_movie != null ? (
+          <p className="text-ink-muted">
+            TMDb · Film —{" "}
+            <span className="font-mono text-ink">{provider.tmdb_provider_id_movie}</span>
+          </p>
         ) : null}
-        {provider.tvdb_company_id ? (
-          <div>
-            <p className="mb-1 text-xs font-medium text-ink-muted">Company TheTVDB</p>
-            <StatusPill
-              label={`${provider.tvdb_company_id} · metadati, non disponibilità IT`}
-              tone="neutral"
-            />
-          </div>
+        {provider.tmdb_provider_id_tv != null ? (
+          <p className="text-ink-muted">
+            TMDb · Serie TV —{" "}
+            <span className="font-mono text-ink">{provider.tmdb_provider_id_tv}</span>
+          </p>
         ) : null}
-      </div>
-
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div>
-          <dt className="text-xs text-ink-faint">Collezioni film</dt>
-          <dd className="font-semibold tabular-nums text-ink">
-            {formatNumber(provider.movie_collections)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-ink-faint">Collezioni serie</dt>
-          <dd className="font-semibold tabular-nums text-ink">
-            {formatNumber(provider.show_collections)}
-          </dd>
-        </div>
-      </dl>
-
-      <div className="mt-auto space-y-1 border-t border-line pt-3">
-        <p className="text-xs text-ink-faint">Ultimo snapshot valido</p>
-        {freshness?.lastValidAt ? (
-          <Timestamp value={freshness.lastValidAt} className="text-xs" />
+        {hasJustWatchMapping(provider) ? (
+          <p className="text-ink-muted">
+            JustWatch · {justwatchCoverageLabel(provider)} —{" "}
+            <span className="font-mono text-ink">{provider.justwatch_provider_id}</span>
+          </p>
         ) : (
-          <p className="text-xs text-ink-muted">Mai acquisito</p>
+          <p className="text-ink-faint">JustWatch · Non mappato</p>
         )}
-        <div className="mt-2">
+        {provider.tvdb_company_id ? (
+          <p className="text-ink-muted">
+            TheTVDB company —{" "}
+            <span className="font-mono text-ink">{provider.tvdb_company_id}</span> (metadati)
+          </p>
+        ) : null}
+      </div>
+
+      <div className="mt-auto space-y-2 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[0.68rem] uppercase tracking-[0.1em] text-ink-faint">
+            Ultimo snapshot valido
+          </p>
+          {freshness?.lastValidAt ? (
+            <Timestamp value={freshness.lastValidAt} className="text-xs" />
+          ) : (
+            <span className="text-xs text-ink-muted">Mai acquisito</span>
+          )}
+        </div>
+
+        <div>
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-ink-muted">
               Collezioni locali ({formatNumber(collections.length)})
@@ -300,16 +309,16 @@ function ProviderCard({
               to={withCountry(`/app/collections?provider=${provider.id}`, country)}
               className="inline-flex items-center gap-1 text-xs font-medium text-accent underline"
             >
-              <IconLayers />
+              <IconLayers width={12} height={12} />
               Apri elenco
             </Link>
           </div>
-          {collections.length > 0 ? (
-            <ul className="mt-1 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+          {hasCollections ? (
+            <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto pr-1">
               {collections.map((collection) => (
                 <li
                   key={collection.id}
-                  className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-muted px-2 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-inset px-2 py-1.5"
                 >
                   <div className="min-w-0">
                     <Link
@@ -318,13 +327,14 @@ function ProviderCard({
                     >
                       {collection.name}
                     </Link>
-                    <span className="text-[11px] text-ink-faint">
+                    <span className="text-[0.66rem] text-ink-faint">
                       {collection.media_type === "MOVIE" ? "Film" : "Serie"}
                     </span>
                   </div>
                   <Button
-                    variant="danger"
+                    variant="ghost"
                     size="sm"
+                    className="text-danger hover:bg-danger-soft"
                     busy={deletingCollectionId === collection.id}
                     title={`Elimina ${collection.name} e i suoi dati locali; le liste MDBList remote non vengono toccate.`}
                     data-testid={`provider-collection-delete-${collection.slug}`}
@@ -340,24 +350,50 @@ function ProviderCard({
             <p className="mt-1 text-xs text-ink-muted">Nessuna collezione locale.</p>
           )}
         </div>
-        <Button
-          variant="danger"
-          size="sm"
-          className="mt-2 w-full"
-          busy={deleting}
-          title={
-            linkedCollections > 0
-              ? `Elimina ${provider.name} e le ${formatNumber(
-                  linkedCollections,
-                )} collezioni locali collegate.`
-              : `Elimina ${provider.name}`
-          }
-          data-testid={`provider-delete-${provider.slug}`}
-          onClick={() => onDelete(provider)}
-        >
-          <IconTrash />
-          Elimina
-        </Button>
+
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link
+            to={withCountry(`/app/collections?provider=${provider.id}`, country)}
+            data-testid={`provider-configure-${provider.slug}`}
+            className="inline-flex min-h-9 items-center rounded-lg border border-line bg-surface-elevated px-3 text-xs font-semibold text-ink hover:bg-surface-muted"
+          >
+            Configura
+          </Link>
+          <Button
+            variant="secondary"
+            size="sm"
+            busy={syncing}
+            disabled={!hasCollections}
+            title={
+              hasCollections
+                ? `Acquisisci uno snapshot per le ${formatNumber(collections.length)} collezioni del provider`
+                : "Nessuna collezione locale da acquisire"
+            }
+            data-testid={`provider-sync-${provider.slug}`}
+            onClick={() => onSync(provider)}
+          >
+            <IconRefresh />
+            Sincronizza
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-danger hover:bg-danger-soft"
+            busy={deleting}
+            title={
+              linkedCollections > 0
+                ? `Elimina ${provider.name} e le ${formatNumber(
+                    linkedCollections,
+                  )} collezioni locali collegate.`
+                : `Elimina ${provider.name}`
+            }
+            data-testid={`provider-delete-${provider.slug}`}
+            onClick={() => onDelete(provider)}
+          >
+            <IconTrash />
+            Elimina
+          </Button>
+        </div>
       </div>
     </article>
   );
@@ -369,27 +405,39 @@ function providerColumns(
   deletingId: string | null,
 ): Column<Provider>[] {
   return [
-    { key: "name", header: "Provider", render: (provider) => provider.name },
-    { key: "kind", header: "Tipo", render: (provider) => provider.kind },
-    { key: "country", header: "Paese", render: (provider) => provider.country_code },
     {
-      key: "mapping",
-      header: "Mapping TMDb",
+      key: "name",
+      header: "Provider",
       render: (provider) => (
-        <MappingCell
-          movieId={provider.tmdb_provider_id_movie}
-          showId={provider.tmdb_provider_id_tv}
-        />
+        <div>
+          <p className="font-semibold text-ink">{provider.name}</p>
+          <p className="text-[0.68rem] text-ink-muted">
+            {provider.kind} · {provider.country_code}
+          </p>
+        </div>
       ),
     },
     {
       key: "justwatch",
-      header: "Mapping JustWatch",
-      render: (provider) => <JustWatchMappingCell provider={provider} />,
+      header: "JustWatch ID",
+      render: (provider) => (
+        <span className="font-mono text-xs text-ink">
+          {provider.justwatch_provider_id ?? "—"}
+        </span>
+      ),
+    },
+    {
+      key: "tmdb",
+      header: "TMDb ID (Film / Serie)",
+      render: (provider) => (
+        <span className="font-mono text-xs text-ink">
+          {provider.tmdb_provider_id_movie ?? "—"} / {provider.tmdb_provider_id_tv ?? "—"}
+        </span>
+      ),
     },
     {
       key: "collections",
-      header: "Copertura",
+      header: "Collezioni",
       render: (provider) =>
         `${formatNumber(provider.movie_collections)} film · ${formatNumber(
           provider.show_collections,
@@ -400,7 +448,7 @@ function providerColumns(
       header: "Ultimo snapshot",
       render: (provider) => {
         const info = freshness.get(provider.id);
-        if (!info?.lastValidAt) return <span className="text-xs text-ink-muted">Mai</span>;
+        if (!info?.lastValidAt) return <span className="text-xs text-ink-muted">Mai acquisito</span>;
         return <Timestamp value={info.lastValidAt} className="text-xs" />;
       },
     },
@@ -793,11 +841,15 @@ export default function ProvidersPage() {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"cards" | "table">("cards");
   const [showCreate, setShowCreate] = useState(false);
+  const [mediaFilter, setMediaFilter] = useState<"all" | MediaType>("all");
+  const [statusFilter, setStatusFilter] = useState<ProviderStatusFilter>("all");
+  const toast = useToast();
   const providers = useProviders(country);
   const collections = useCollections({});
   const bindings = useBindings();
   const deleteProvider = useDeleteProvider();
   const deleteCollection = useDeleteCollection();
+  const syncCollections = useAcquireProviderCollections();
   const freshness = useMemo(
     () => freshnessByProvider(collections.data ?? []),
     [collections.data],
@@ -846,7 +898,45 @@ export default function ProvidersPage() {
     ),
   );
   const needle = query.trim().toLowerCase();
-  const filtered = needle
+
+  const collectionsForProvider = (provider: Provider): readonly Collection[] =>
+    collectionsByProvider.get(provider.id) ?? [];
+
+  const providerIsStale = (provider: Provider): boolean => {
+    const info = freshness.get(provider.id);
+    return !info?.lastValidAt || info.stale;
+  };
+  const providerMatchesMedia = (provider: Provider): boolean => {
+    if (mediaFilter === "all") return true;
+    if (mediaFilter === "MOVIE") {
+      return (
+        provider.movie_collections > 0 ||
+        provider.tmdb_provider_id_movie != null ||
+        (hasJustWatchMapping(provider) && provider.justwatch_movie_covered)
+      );
+    }
+    return (
+      provider.show_collections > 0 ||
+      provider.tmdb_provider_id_tv != null ||
+      (hasJustWatchMapping(provider) && provider.justwatch_tv_covered)
+    );
+  };
+  const providerMatchesStatus = (provider: Provider): boolean => {
+    if (statusFilter === "all") return true;
+    if (statusFilter === "stale") return providerIsStale(provider);
+    if (statusFilter === "active-bindings") {
+      return (bindings.data ?? []).some(
+        (binding) =>
+          binding.enabled &&
+          collectionsForProvider(provider).some((item) => item.id === binding.collection_id),
+      );
+    }
+    return collectionsForProvider(provider).some(
+      (item) => item.latest_snapshot?.invalid_reason != null,
+    );
+  };
+
+  const base = needle
     ? allProviders.filter(
         (provider) =>
           provider.name.toLowerCase().includes(needle) ||
@@ -854,6 +944,36 @@ export default function ProvidersPage() {
           provider.kind.toLowerCase().includes(needle),
       )
     : allProviders;
+  const filtered = base.filter(
+    (provider) => providerMatchesMedia(provider) && providerMatchesStatus(provider),
+  );
+  const hasFilters =
+    Boolean(needle) || mediaFilter !== "all" || statusFilter !== "all";
+
+  const resetFilters = () => {
+    setQuery("");
+    setMediaFilter("all");
+    setStatusFilter("all");
+  };
+
+  const handleSync = (provider: Provider) => {
+    const ids = collectionsForProvider(provider).map((collection) => collection.id);
+    if (ids.length === 0) return;
+    syncCollections.mutate(ids, {
+      onSuccess: () =>
+        toast.notify({
+          tone: "success",
+          title: `Acquisizione avviata: ${provider.name}`,
+          description: `${formatNumber(ids.length)} collezioni · gli snapshot compariranno al termine`,
+        }),
+      onError: (error) =>
+        toast.notify({
+          tone: "error",
+          title: "Acquisizione non avviata",
+          description: error instanceof Error ? error.message : undefined,
+        }),
+    });
+  };
 
   return (
     <>
@@ -937,6 +1057,55 @@ export default function ProvidersPage() {
             ))}
           </div>
         ) : null}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <SectionLabel className="mr-1">Tipo</SectionLabel>
+          <ToggleChip
+            pressed={mediaFilter === "all"}
+            testId="provider-media-all"
+            onClick={() => setMediaFilter("all")}
+          >
+            Tutti
+          </ToggleChip>
+          <ToggleChip
+            pressed={mediaFilter === "MOVIE"}
+            testId="provider-media-MOVIE"
+            onClick={() => setMediaFilter("MOVIE")}
+          >
+            Film
+          </ToggleChip>
+          <ToggleChip
+            pressed={mediaFilter === "SHOW"}
+            testId="provider-media-SHOW"
+            onClick={() => setMediaFilter("SHOW")}
+          >
+            Serie TV
+          </ToggleChip>
+
+          <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:inline-block" />
+
+          <SectionLabel className="mr-1">Stato</SectionLabel>
+          {STATUS_FILTERS.map((option) => (
+            <ToggleChip
+              key={option.value}
+              testId={`provider-filter-${option.value}`}
+              pressed={statusFilter === option.value}
+              onClick={() => setStatusFilter(option.value)}
+            >
+              {option.label}
+            </ToggleChip>
+          ))}
+
+          <span className="ml-auto flex items-center gap-2 text-xs text-ink-muted">
+            <span className="tabular-nums">{formatNumber(filtered.length)}</span> /{" "}
+            {formatNumber(allProviders.length)} provider
+            {hasFilters ? (
+              <Button variant="ghost" size="sm" onClick={resetFilters}>
+                Azzera filtri
+              </Button>
+            ) : null}
+          </span>
+        </div>
       </Card>
 
       {providers.isPending ? <TableSkeleton /> : null}
@@ -973,14 +1142,14 @@ export default function ProvidersPage() {
             <EmptyState
               title="Nessun provider disponibile"
               description={
-                needle
-                  ? `Nessun provider corrisponde a “${query}” per il paese ${country}.`
+                hasFilters
+                  ? `Nessun provider corrisponde ai filtri attivi per il paese ${country}.`
                   : `Nessun provider canonico per il paese ${country}.`
               }
               action={
-                needle ? (
-                  <Button variant="secondary" onClick={() => setQuery("")}>
-                    Azzera la ricerca
+                hasFilters ? (
+                  <Button variant="secondary" onClick={resetFilters}>
+                    Azzera i filtri
                   </Button>
                 ) : undefined
               }
@@ -993,8 +1162,18 @@ export default function ProvidersPage() {
                   provider={provider}
                   freshness={freshness.get(provider.id)}
                   collections={collectionsByProvider.get(provider.id) ?? []}
+                  bindings={bindings.data ?? []}
                   onDelete={handleDelete}
                   onDeleteCollection={handleDeleteCollection}
+                  onSync={handleSync}
+                  syncing={
+                    syncCollections.isPending &&
+                    (syncCollections.variables ?? []).some((id) =>
+                      (collectionsByProvider.get(provider.id) ?? []).some(
+                        (collection) => collection.id === id,
+                      ),
+                    )
+                  }
                   deleting={deleteProvider.isPending && deleteProvider.variables === provider.id}
                   deletingCollectionId={
                     deleteCollection.isPending

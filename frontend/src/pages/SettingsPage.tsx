@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   useDeleteCredential,
   useHealthcheckSource,
@@ -9,7 +9,7 @@ import {
   useUpdateSettings,
   useVerifyCredential,
 } from "../hooks/mutations";
-import { useCredentials, useSettings, useSources } from "../hooks/queries";
+import { useBindings, useCredentials, useSettings, useSources } from "../hooks/queries";
 import type {
   AppSettings,
   Credential,
@@ -32,6 +32,7 @@ import {
   Field,
   Input,
   PageHeader,
+  SectionLabel,
   ToggleChip,
 } from "../components/ui/primitives";
 import { StatusPill } from "../components/ui/status-pill";
@@ -39,6 +40,7 @@ import { Timestamp } from "../components/ui/time";
 import { useToast } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { resolveDefaultSource } from "../lib/collection-builder";
+import { bindingScheduleLabel } from "../lib/collections";
 import {
   ChangePasswordSection,
   ConfigPortabilitySection,
@@ -63,10 +65,10 @@ import { JustWatchConnectorCard } from "../components/justwatch/connector-card";
 type SettingsTab = "credentials" | "connectors" | "notifications" | "maintenance" | "portability";
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-  { id: "credentials", label: "Credenziali & Sicurezza", icon: <IconShield /> },
-  { id: "connectors", label: "Connettori", icon: <IconLink /> },
+  { id: "credentials", label: "API Key & Sicurezza", icon: <IconShield /> },
+  { id: "connectors", label: "Connettori & Scheduling", icon: <IconLink /> },
   { id: "notifications", label: "Notifiche & Retry", icon: <IconBell /> },
-  { id: "maintenance", label: "Backup & Manutenzione", icon: <IconDatabase /> },
+  { id: "maintenance", label: "Backup & Regole", icon: <IconDatabase /> },
   { id: "portability", label: "Portabilità JSON", icon: <IconDownload /> },
 ];
 
@@ -96,15 +98,15 @@ const credentialStatusLabels: Record<CredentialStatus, string> = {
 
 const CREDENTIAL_KINDS: CredentialKindConfig[] = [
   {
-    kind: "TMDB",
-    label: "TMDb",
-    description: "Token Bearer della fonte TMDb (aggregatore, nessuna data di aggiunta).",
-    available: true,
-  },
-  {
     kind: "MDBLIST",
     label: "MDBList",
     description: "API key per leggere e aggiornare le liste di destinazione.",
+    available: true,
+  },
+  {
+    kind: "TMDB",
+    label: "TMDb",
+    description: "Token Bearer della fonte TMDb (aggregatore, nessuna data di aggiunta).",
     available: true,
   },
   {
@@ -417,8 +419,9 @@ function CredentialCard({
               onClick={() => verifyCredential.mutate()}
               busy={verifyCredential.isPending}
               disabled={!credential?.configured}
+              title="Esegue una chiamata live alla fonte con la chiave salvata"
             >
-              Verifica
+              Test connessione
             </Button>
             {confirmDelete ? (
               <>
@@ -461,9 +464,16 @@ function CredentialsPanel() {
   return (
     <div className="space-y-6">
       <section aria-labelledby="credentials-heading">
+        <SectionLabel as="p" className="mb-1">
+          API Key
+        </SectionLabel>
         <h2 id="credentials-heading" className="mb-3 text-lg font-semibold text-ink">
           Credenziali delle fonti
         </h2>
+        <p className="mb-3 text-sm text-ink-muted">
+          Ogni chiave viene verificata con una chiamata live prima di essere considerata
+          operativa. Dopo il salvataggio la UI mostra solo un suggerimento mascherato.
+        </p>
         {credentials.isPending ? <TableSkeleton rows={2} /> : null}
         {credentials.isError ? (
           <ErrorState error={credentials.error} onRetry={() => void credentials.refetch()} />
@@ -489,6 +499,56 @@ function CredentialsPanel() {
 
       <ChangePasswordSection />
     </div>
+  );
+}
+
+function SchedulingCard() {
+  const bindings = useBindings();
+  const enabled = (bindings.data ?? [])
+    .filter((binding) => binding.enabled && binding.next_run_at)
+    .sort((a, b) => (a.next_run_at ?? "").localeCompare(b.next_run_at ?? ""));
+  return (
+    <Card className="mb-4" testId="scheduling-card">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <SectionLabel>Scheduling automatico</SectionLabel>
+          <h3 className="mt-1 text-base font-semibold text-ink">Prossime sync pianificate</h3>
+          <p className="text-sm text-ink-muted">
+            La pianificazione vive sul binding; qui vedi le prossime esecuzioni attive.
+          </p>
+        </div>
+        <Link
+          to="/app/rules"
+          className="text-xs font-semibold text-accent underline"
+        >
+          Regole &amp; Filtri
+        </Link>
+      </div>
+      {bindings.isPending ? <TableSkeleton rows={1} /> : null}
+      {bindings.isSuccess && enabled.length === 0 ? (
+        <p className="mt-3 text-sm text-ink-muted">
+          Nessuna sync automatica pianificata: imposta una frequenza su un binding.
+        </p>
+      ) : null}
+      {enabled.length > 0 ? (
+        <ul className="mt-3 space-y-2">
+          {enabled.map((binding) => (
+            <li
+              key={binding.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-inset px-3 py-2 text-xs"
+            >
+              <span className="font-medium text-ink">
+                {binding.collection?.name ?? binding.collection_id.slice(0, 8)}
+              </span>
+              <span className="text-ink-muted">
+                {bindingScheduleLabel(binding)} · prossima{" "}
+                <Timestamp value={binding.next_run_at} className="text-xs" />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Card>
   );
 }
 
@@ -540,6 +600,9 @@ function ConnectorsPanel() {
   return (
     <div className="space-y-6">
       <section aria-labelledby="connectors-heading">
+        <SectionLabel as="p" className="mb-1">
+          Sorgenti &amp; Scheduling
+        </SectionLabel>
         <h2 id="connectors-heading" className="mb-3 text-lg font-semibold text-ink">
           Connettori delle fonti
         </h2>
@@ -585,6 +648,8 @@ function ConnectorsPanel() {
             </div>
           ) : null}
         </Card>
+
+        <SchedulingCard />
 
         {sources.isPending ? <TableSkeleton rows={2} /> : null}
         {sources.isError ? (
@@ -679,6 +744,21 @@ function MaintenancePanel() {
     <div className="space-y-6">
       <SystemStatusCard />
       <Card>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <SectionLabel>Regole globali</SectionLabel>
+            <h2 className="mt-1 text-lg font-semibold text-ink">Fallback &amp; deduplicazione</h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Identità TMDb/IMDb, deduplicazione, MIRROR vs APPEND_ONLY e soglie di
+              approvazione sono descritte nella pagina Regole &amp; Filtri.
+            </p>
+          </div>
+          <Link to="/app/rules" className="text-sm font-semibold text-accent underline">
+            Apri Regole &amp; Filtri
+          </Link>
+        </div>
+      </Card>
+      <Card>
         <h2 className="mb-3 text-lg font-semibold text-ink">Parametri operativi</h2>
         {settings.isPending ? <TableSkeleton rows={3} /> : null}
         {settings.isError ? (
@@ -717,7 +797,7 @@ export default function SettingsPage() {
         role="tablist"
         aria-label="Sezioni delle impostazioni"
         data-testid="settings-tabs"
-        className="mb-6 flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1"
+        className="mb-6 flex flex-wrap gap-1 rounded-xl border border-line bg-surface-inset p-1"
       >
         {TABS.map((item) => (
           <button
@@ -731,8 +811,8 @@ export default function SettingsPage() {
             className={cn(
               "inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
               tab === item.id
-                ? "bg-accent-soft text-accent"
-                : "text-ink-muted hover:bg-surface-muted hover:text-ink",
+                ? "border border-accent/30 bg-accent-soft text-accent"
+                : "border border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink",
             )}
           >
             {item.icon}

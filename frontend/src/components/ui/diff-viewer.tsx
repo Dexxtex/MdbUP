@@ -94,7 +94,19 @@ export function DiffViewer({
             ) : (
               <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-line bg-surface-muted/50 p-2 text-xs text-ink">
                 {list.items.map((item, index) => (
-                  <li key={`${list.key}-${index}`} className="truncate">
+                  <li
+                    key={`${list.key}-${index}`}
+                    className={`truncate rounded px-1.5 py-0.5 ${
+                      list.key === "to_add"
+                        ? "bg-success/10 text-success"
+                        : list.key === "to_remove"
+                          ? "bg-danger/10 text-danger"
+                          : ""
+                    }`}
+                  >
+                    <span aria-hidden="true" className="mr-1 font-semibold">
+                      {list.key === "to_add" ? "+" : list.key === "to_remove" ? "−" : ""}
+                    </span>
                     {typeof item === "string" ? item : JSON.stringify(item)}
                   </li>
                 ))}
@@ -127,13 +139,26 @@ function CountTile({
   tone: string;
   testId?: string;
 }) {
+  const border =
+    tone === "text-success"
+      ? "border-success/30 bg-success-soft/50"
+      : tone === "text-danger"
+        ? "border-danger/30 bg-danger-soft/50"
+        : "border-line bg-surface-inset";
   return (
     <div
       data-testid={testId}
-      className="rounded-lg border border-line bg-surface-elevated px-3 py-2"
+      className={`rounded-xl border px-3 py-2.5 ${border}`}
     >
-      <p className="text-[0.65rem] font-medium uppercase tracking-wide text-ink-muted">{label}</p>
-      <p className={`text-xl font-semibold tabular-nums ${tone}`}>{formatNumber(value)}</p>
+      <p className="flex items-baseline gap-2">
+        <span className={`text-2xl font-semibold leading-none tabular-nums ${tone}`}>
+          {tone === "text-success" && value > 0 ? "+" : ""}
+          {formatNumber(value)}
+        </span>
+        <span className="text-[0.68rem] font-medium uppercase tracking-[0.1em] text-ink-muted">
+          {label}
+        </span>
+      </p>
     </div>
   );
 }

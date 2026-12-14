@@ -310,3 +310,19 @@ export function IconHelp(props: IconProps) {
     </svg>
   );
 }
+
+/** Marchio MdbUP: la M stilizzata del logo, bianca su riquadro blu. */
+export function IconLogoMark(props: IconProps) {
+  return (
+    <svg
+      {...baseProps(props)}
+      width={props.width ?? 20}
+      height={props.height ?? 20}
+      viewBox="0 0 24 24"
+      strokeWidth={2.3}
+    >
+      <path d="M4.5 18V7.2l5 5.1 5-5.1V18" />
+      <path d="M18.5 7.5V18" />
+    </svg>
+  );
+}

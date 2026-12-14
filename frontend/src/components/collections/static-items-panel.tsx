@@ -178,14 +178,14 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
             ) : (
               <Link
                 to="/app/bindings/new"
-                className="inline-flex min-h-11 items-center rounded-md border border-line bg-surface-elevated px-4 text-sm font-medium text-ink hover:bg-surface-muted"
+                className="inline-flex min-h-10 items-center rounded-lg border border-line bg-surface-elevated px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
               >
                 Crea binding
               </Link>
             )}
             <Link
               to={`/app/sources?collection=${collection.id}`}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg cta-blue px-4 text-sm font-semibold"
               data-testid="static-add-titles"
             >
               Aggiungi titoli
@@ -219,7 +219,7 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
               action={
                 <Link
                   to={`/app/sources?collection=${collection.id}`}
-                  className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-contrast hover:bg-accent-strong"
+                  className="inline-flex min-h-10 items-center rounded-lg cta-blue px-4 text-sm font-semibold"
                 >
                   Aggiungi titoli
                 </Link>

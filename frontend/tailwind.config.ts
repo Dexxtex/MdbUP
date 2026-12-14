@@ -12,9 +12,11 @@ const config: Config = {
     extend: {
       colors: {
         page: "rgb(var(--page) / <alpha-value>)",
+        sidebar: "rgb(var(--sidebar) / <alpha-value>)",
         surface: {
           DEFAULT: "rgb(var(--surface) / <alpha-value>)",
           elevated: "rgb(var(--surface-elevated) / <alpha-value>)",
+          inset: "rgb(var(--surface-inset) / <alpha-value>)",
           muted: "rgb(var(--surface-muted) / <alpha-value>)",
         },
         line: {
@@ -82,8 +84,9 @@ const config: Config = {
         ],
       },
       boxShadow: {
-        card: "0 1px 2px rgb(0 0 0 / 0.25), 0 12px 32px -24px rgb(0 0 0 / 0.6)",
-        pop: "0 18px 48px -20px rgb(0 0 0 / 0.55)",
+        card:
+          "inset 0 1px 0 rgb(255 255 255 / 0.03), 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 40px -30px rgb(0 0 0 / 0.85)",
+        pop: "0 24px 64px -24px rgb(0 0 0 / 0.75)",
       },
       keyframes: {
         "toast-in": {

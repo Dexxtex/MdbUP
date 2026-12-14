@@ -2,124 +2,134 @@ import { useDeferredValue, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCountry } from "../app/country-context";
 import { countryName } from "../lib/countries";
-import { useCatalogChanges, useProviders } from "../hooks/queries";
+import { useCatalogChanges, useDashboard, useProviders } from "../hooks/queries";
 import type {
   CatalogChangeDirection,
   CatalogChangeItem,
   CatalogChangeWindow,
+  EpisodeEventType,
   MediaType,
 } from "../api/types";
-import {
-  CatalogChangeDirectionBadge,
-  EpisodeEventBadge,
-} from "../components/ui/badges";
-import {
-  EmptyState,
-  ErrorState,
-  StaleBanner,
-  TableSkeleton,
-} from "../components/ui/feedback";
-import {
-  Button,
-  Card,
-  Field,
-  Input,
-  PageHeader,
-  Select,
-  ToggleChip,
-} from "../components/ui/primitives";
+import { CatalogChangeDirectionBadge, EpisodeEventBadge } from "../components/ui/badges";
+import { DataTable, type Column } from "../components/ui/data-table";
+import { EmptyState, ErrorState, StaleBanner, TableSkeleton } from "../components/ui/feedback";
+import { Button, Input, PageHeader, Select, ToggleChip } from "../components/ui/primitives";
+import { StatCard } from "../components/ui/stat-card";
+import { Timestamp } from "../components/ui/time";
 import {
   CATALOG_CHANGE_DIRECTIONS,
   CATALOG_CHANGE_WINDOWS,
   catalogChangeSourceLabel,
-  catalogChangeSourceName,
   catalogChangeWindowLabel,
 } from "../lib/catalog-changes";
-import { formatDateTime, formatNumber } from "../lib/format";
-import { IconArrowRight, IconSearch } from "../components/ui/icons";
+import { formatNumber } from "../lib/format";
+import { IconArrowRight, IconRefresh, IconSearch } from "../components/ui/icons";
 
 function shortId(value: string | null): string {
   return value ? value.slice(0, 8) : "—";
 }
 
-function CounterCard({
-  label,
-  value,
-  tone,
-  sign,
-  testId,
-}: {
-  label: string;
-  value: number;
-  tone: "success" | "danger" | "neutral";
-  sign?: "+" | "−";
-  testId: string;
-}) {
-  const toneClass =
-    tone === "success"
-      ? "text-success"
-      : tone === "danger"
-        ? "text-danger"
-        : "text-ink";
+function PosterThumb({ title }: { title: string }) {
   return (
-    <Card className="p-4" testId={testId}>
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${toneClass}`}>
-        {sign ? `${sign}${formatNumber(value)}` : formatNumber(value)}
-      </p>
-    </Card>
+    <span
+      aria-hidden="true"
+      className="flex h-11 w-8 shrink-0 items-center justify-center rounded border border-line bg-surface-muted text-xs font-semibold text-ink-muted"
+    >
+      {title.slice(0, 1).toUpperCase()}
+    </span>
   );
 }
 
-function CatalogChangeCard({ item }: { item: CatalogChangeItem }) {
-  const title = item.title ?? "Titolo non disponibile";
-  const detectedLabel = formatDateTime(item.detected_at_rome ?? item.detected_at);
-  return (
-    <article
-      data-testid="catalog-change-card"
-      className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-card"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <CatalogChangeDirectionBadge direction={item.direction} />
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
-          <span>{item.media_type === "MOVIE" ? "Film" : "Serie"}</span>
-          {item.episode_event_type ? (
-            <EpisodeEventBadge eventType={item.episode_event_type as import("../api/types").EpisodeEventType} />
-          ) : null}
+function changeColumns(country: string): Column<CatalogChangeItem>[] {
+  return [
+    {
+      key: "title",
+      header: "Titolo",
+      className: "min-w-56",
+      render: (item) => (
+        <div className="flex items-start gap-2.5">
+          <PosterThumb title={item.title || "?"} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-ink" title={item.title}>
+              {item.title || "Titolo non disponibile"}
+              {item.year ? (
+                <span className="ml-1.5 text-xs font-normal text-ink-muted">{item.year}</span>
+              ) : null}
+            </p>
+            <p className="mt-0.5 text-[0.68rem] text-ink-muted">
+              {item.media_type === "MOVIE" ? "Film" : "Serie"} ·{" "}
+              {item.collection_name ?? item.collection_slug}
+            </p>
+            {item.episode_event_type ? (
+              <span className="mt-1 inline-flex">
+                <EpisodeEventBadge eventType={item.episode_event_type as EpisodeEventType} />
+              </span>
+            ) : null}
+          </div>
         </div>
-      </div>
-
-      <div className="min-w-0">
-        <h3 className="truncate text-base font-semibold text-ink" title={title}>
-          {title}
-          {item.year ? (
-            <span className="ml-2 text-sm font-normal text-ink-muted">{item.year}</span>
-          ) : null}
-        </h3>
-        <p className="mt-0.5 text-sm text-ink-muted">
-          {item.provider_name} · {catalogChangeSourceName(item)}
-        </p>
-      </div>
-
-      <div className="mt-auto space-y-1 border-t border-line pt-3 text-xs text-ink-muted">
-        <p className="font-medium text-ink">Rilevato da snapshot</p>
-        <p className="font-mono text-ink">{shortId(item.current_snapshot_id)}</p>
-        <p>
-          <time dateTime={item.detected_at}>{detectedLabel}</time>
-        </p>
-        <p className="text-ink">{catalogChangeSourceLabel(item)}</p>
-        {item.collection_id ? (
+      ),
+    },
+    {
+      key: "direction",
+      header: "Variazione",
+      render: (item) => <CatalogChangeDirectionBadge direction={item.direction} />,
+    },
+    {
+      key: "provider",
+      header: "Provider",
+      render: (item) => (
+        <div className="min-w-32">
+          <p className="text-sm font-medium text-ink">{item.provider_name}</p>
+          <p className="text-[0.68rem] text-ink-muted">
+            {catalogChangeSourceLabel(item)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "detected",
+      header: "Rilevato",
+      render: (item) => (
+        <div className="text-xs">
+          <Timestamp value={item.detected_at_rome ?? item.detected_at} className="text-xs" />
+          <p className="mt-0.5 font-mono text-[0.62rem] text-ink-faint">
+            snap {shortId(item.current_snapshot_id)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "ids",
+      header: "ID risolti",
+      render: (item) => (
+        <div className="space-y-0.5">
+          <p className="font-mono text-[0.66rem] text-ink-muted">
+            media {shortId(item.media_id)}
+          </p>
           <Link
             to={`/app/collections/${item.collection_id}`}
-            className="inline-flex items-center gap-1 font-medium text-accent underline"
+            className="inline-flex items-center gap-1 text-[0.66rem] font-medium text-accent hover:underline"
           >
-            {item.collection_name ?? "Apri collezione"}
-            <IconArrowRight />
+            {item.collection_name ?? "collezione"}
+            <IconArrowRight width={11} height={11} />
           </Link>
-        ) : null}
-      </div>
-    </article>
-  );
+        </div>
+      ),
+    },
+    {
+      key: "action",
+      header: "Azione",
+      render: (item) => (
+        <Link
+          to={`/app/collections/new?provider=${item.provider_id}&media_type=${item.media_type}`}
+          title={`Apri il builder per ${country} con provider e tipo già scelti`}
+          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-elevated px-2.5 text-[0.7rem] font-semibold text-ink hover:border-line-strong hover:bg-surface-muted"
+        >
+          + Collezione / Regola
+        </Link>
+      ),
+    },
+  ];
 }
 
 export default function CatalogChangesPage() {
@@ -133,6 +143,7 @@ export default function CatalogChangesPage() {
   const deferredSearch = useDeferredValue(search);
   const { country } = useCountry();
   const providers = useProviders(country);
+  const dashboard = useDashboard();
   const changes = useCatalogChanges({
     window,
     providerId,
@@ -152,15 +163,37 @@ export default function CatalogChangesPage() {
   const counters = data?.counters;
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   const hasFilters = Boolean(
-    providerId || mediaType || sourceKey || direction || deferredSearch.trim(),
+    providerId || mediaType || sourceKey || direction || deferredSearch.trim() || window !== "24h",
   );
+  const dashboardData = dashboard.data;
+  const onlineSources = (dashboardData?.sources ?? []).filter((source) => source.status === "OK");
+  const lastHealthcheck = (dashboardData?.sources ?? [])
+    .map((source) => source.last_healthcheck_at)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
+  const lastChangeCheck = lastHealthcheck ?? data?.generated_at ?? null;
+
+  const resetFilters = () => {
+    setWindow("24h");
+    setProviderId("");
+    setMediaType("");
+    setSourceKey("");
+    setDirection("");
+    setSearch("");
+    setPage(1);
+  };
+
+  const columns = changeColumns(countryName(country));
 
   return (
     <>
       <PageHeader
-        eyebrow="Cambi catalogo"
+        eyebrow="Feed catalogo"
         title="Cambi Catalogo"
-        description={`Entrate e uscite rilevate confrontando gli snapshot consecutivi. I provider proposti sono quelli di ${countryName(country)}.`}
+        description={`Entrate e uscite rilevate confrontando gli snapshot consecutivi dei provider di ${countryName(
+          country,
+        )}.`}
         testId="catalog-changes-header"
         actions={
           <Button
@@ -168,49 +201,61 @@ export default function CatalogChangesPage() {
             onClick={() => void changes.refetch()}
             busy={changes.isFetching}
           >
+            <IconRefresh />
             Aggiorna
           </Button>
         }
       />
       {data ? <StaleBanner updatedAt={changes.dataUpdatedAt} /> : null}
 
-      <div data-testid="catalog-changes" className="space-y-6">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <CounterCard
-            label="Entrati oggi"
-            value={counters?.added_today ?? 0}
+      <div data-testid="catalog-changes" className="space-y-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <StatCard
+            label={`Nuovi ingressi · ${catalogChangeWindowLabel(window)}`}
+            value={`+${formatNumber(counters?.added_window ?? 0)}`}
+            hint={`${formatNumber(counters?.added_today ?? 0)} oggi`}
+            icon={<IconArrowRight className="-rotate-45" />}
             tone="success"
-            sign="+"
             testId="catalog-counter-added-today"
           />
-          <CounterCard
-            label="Usciti oggi"
-            value={counters?.removed_today ?? 0}
+          <StatCard
+            label={`Titoli rimossi · ${catalogChangeWindowLabel(window)}`}
+            value={`−${formatNumber(counters?.removed_window ?? 0)}`}
+            hint={`${formatNumber(counters?.removed_today ?? 0)} oggi`}
+            icon={<IconArrowRight className="rotate-45" />}
             tone="danger"
-            sign="−"
             testId="catalog-counter-removed-today"
           />
-          <CounterCard
-            label={`Entrati · ${catalogChangeWindowLabel(window)}`}
-            value={counters?.added_window ?? 0}
-            tone="neutral"
-            sign="+"
-            testId="catalog-counter-added-window"
-          />
-          <CounterCard
-            label={`Usciti · ${catalogChangeWindowLabel(window)}`}
-            value={counters?.removed_window ?? 0}
-            tone="neutral"
-            sign="−"
-            testId="catalog-counter-removed-window"
+          <StatCard
+            label="Snapshot attivi"
+            value={formatNumber(dashboardData?.counters.valid_snapshots ?? 0)}
+            hint={
+              lastChangeCheck ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      onlineSources.length > 0 ? "bg-success" : "bg-ink-faint"
+                    }`}
+                  />
+                  {onlineSources.length > 0 ? "ONLINE" : "NON VERIFICATO"} · ultimo controllo{" "}
+                  <Timestamp value={lastChangeCheck} className="text-[0.66rem]" />
+                </span>
+              ) : (
+                "Nessun controllo registrato"
+              )
+            }
+            icon={<IconRefresh />}
+            tone="accent"
+            testId="catalog-counter-active-snapshots"
           />
         </div>
 
-        <Card>
-          <div className="space-y-4">
-            <div>
-              <p className="mb-2 text-xs font-medium text-ink-muted">Periodo</p>
-              <div className="flex flex-wrap gap-2">
+        <div className="rounded-xl border border-line bg-surface p-3 shadow-card" data-testid="catalog-filter-bar">
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div className="min-w-0">
+              <span className="section-label mb-1 block">Periodo</span>
+              <div className="flex flex-wrap gap-1.5">
                 {CATALOG_CHANGE_WINDOWS.map((option) => (
                   <ToggleChip
                     key={option.value}
@@ -224,79 +269,95 @@ export default function CatalogChangesPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field id="catalog-provider" label={`Provider — ${countryName(country)}`}>
-                <Select
-                  id="catalog-provider"
-                  value={providerId}
-                  onChange={(event) => setProviderId(event.target.value)}
-                >
-                  <option value="">Tutti i provider</option>
-                  {(providers.data ?? []).map((provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field id="catalog-media" label="Tipo">
-                <Select
-                  id="catalog-media"
-                  value={mediaType}
-                  onChange={(event) =>
-                    setMediaType(event.target.value as "" | MediaType)
-                  }
-                >
-                  <option value="">Film e serie</option>
-                  <option value="MOVIE">Film</option>
-                  <option value="SHOW">Serie</option>
-                </Select>
-              </Field>
-              <Field id="catalog-source" label="Fonte">
-                <Select
-                  id="catalog-source"
-                  value={sourceKey}
-                  onChange={(event) => setSourceKey(event.target.value)}
-                >
-                  <option value="">JustWatch e TMDb</option>
-                  <option value="justwatch">JustWatch</option>
-                  <option value="tmdb">TMDb</option>
-                </Select>
-              </Field>
-              <Field id="catalog-direction" label="Direzione">
-                <Select
-                  id="catalog-direction"
-                  value={direction}
-                  onChange={(event) =>
-                    setDirection(event.target.value as "" | CatalogChangeDirection)
-                  }
-                >
-                  <option value="">Tutti</option>
-                  {CATALOG_CHANGE_DIRECTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
+            <label htmlFor="catalog-provider" className="min-w-40 flex-1">
+              <span className="section-label mb-1 block">Provider — {countryName(country)}</span>
+              <Select
+                id="catalog-provider"
+                value={providerId}
+                onChange={(event) => setProviderId(event.target.value)}
+                className="min-h-9 py-1.5 text-xs"
+              >
+                <option value="">Tutti i provider</option>
+                {(providers.data ?? []).map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
 
-            <Field id="catalog-search" label="Cerca titolo">
+            <label htmlFor="catalog-media" className="min-w-28">
+              <span className="section-label mb-1 block">Tipo</span>
+              <Select
+                id="catalog-media"
+                value={mediaType}
+                onChange={(event) => setMediaType(event.target.value as "" | MediaType)}
+                className="min-h-9 py-1.5 text-xs"
+              >
+                <option value="">Film e serie</option>
+                <option value="MOVIE">Film</option>
+                <option value="SHOW">Serie</option>
+              </Select>
+            </label>
+
+            <label htmlFor="catalog-source" className="min-w-32">
+              <span className="section-label mb-1 block">Fonte</span>
+              <Select
+                id="catalog-source"
+                value={sourceKey}
+                onChange={(event) => setSourceKey(event.target.value)}
+                className="min-h-9 py-1.5 text-xs"
+              >
+                <option value="">JustWatch e TMDb</option>
+                <option value="justwatch">JustWatch</option>
+                <option value="tmdb">TMDb</option>
+              </Select>
+            </label>
+
+            <label htmlFor="catalog-direction" className="min-w-28">
+              <span className="section-label mb-1 block">Direzione</span>
+              <Select
+                id="catalog-direction"
+                value={direction}
+                onChange={(event) => setDirection(event.target.value as "" | CatalogChangeDirection)}
+                className="min-h-9 py-1.5 text-xs"
+              >
+                <option value="">Tutti</option>
+                {CATALOG_CHANGE_DIRECTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+
+            <label htmlFor="catalog-search" className="min-w-44 flex-[1.4]">
+              <span className="section-label mb-1 block">Cerca titolo</span>
               <div className="relative">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint">
-                  <IconSearch />
+                  <IconSearch width={14} height={14} />
                 </span>
                 <Input
                   id="catalog-search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Titolo del film o della serie…"
-                  className="pl-9"
+                  className="min-h-9 py-1.5 pl-8 text-xs"
                 />
               </div>
-            </Field>
+            </label>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetFilters}
+              disabled={!hasFilters}
+              className="mb-0.5"
+            >
+              Reset filtri
+            </Button>
           </div>
-        </Card>
+        </div>
 
         {changes.isPending ? <TableSkeleton rows={5} /> : null}
         {changes.isError ? (
@@ -315,16 +376,7 @@ export default function CatalogChangesPage() {
                 }
                 action={
                   hasFilters ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setProviderId("");
-                        setMediaType("");
-                        setSourceKey("");
-                        setDirection("");
-                        setSearch("");
-                      }}
-                    >
+                    <Button variant="secondary" onClick={resetFilters}>
                       Azzera i filtri
                     </Button>
                   ) : undefined
@@ -333,20 +385,22 @@ export default function CatalogChangesPage() {
             ) : (
               <div
                 data-testid="catalog-change-feed"
-                className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+                className="overflow-hidden rounded-xl border border-line bg-surface shadow-card"
               >
-                {data.items.map((item) => (
-                  <CatalogChangeCard
-                    key={`${item.media_id}-${item.collection_id}-${item.direction}-${item.detected_at}`}
-                    item={item}
-                  />
-                ))}
+                <DataTable
+                  caption="Cambi catalogo rilevati"
+                  columns={columns}
+                  rows={data.items}
+                  rowKey={(item) =>
+                    `${item.media_id}-${item.collection_id}-${item.direction}-${item.detected_at}`
+                  }
+                />
               </div>
             )}
 
             {data.total > data.page_size ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   {formatNumber(data.total)} cambi · pagina {data.page} di {totalPages}
                 </p>
                 <div className="flex gap-2">

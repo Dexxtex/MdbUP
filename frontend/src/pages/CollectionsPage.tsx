@@ -28,8 +28,10 @@ import {
   collectionSourceTone,
   isUpcomingCollection,
 } from "../lib/collections";
+import { cn } from "../lib/cn";
 import { formatNumber } from "../lib/format";
 import { IconLayers, IconTrash } from "../components/ui/icons";
+import { WorkspaceNav } from "../components/ui/workspace-nav";
 
 function CollectionDeleteButton({
   collection,
@@ -46,9 +48,9 @@ function CollectionDeleteButton({
 }) {
   return (
     <Button
-      variant="danger"
+      variant="ghost"
       size="sm"
-      className={className}
+      className={cn("text-danger hover:bg-danger-soft", className)}
       busy={deleting}
       title={`Elimina ${collection.name} e i suoi dati locali; le liste MDBList remote non vengono toccate.`}
       data-testid={testId ?? `collection-delete-${collection.slug}`}
@@ -251,9 +253,9 @@ export default function CollectionsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Catalogo"
-        title="Collezioni"
-        description="Raccolte disponibili per provider, con origine, base della data e freschezza dello snapshot."
+        eyebrow="Workspace"
+        title="Collezioni & Binding"
+        description="Collezioni disponibili per provider, con origine, base della data e freschezza dello snapshot."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -267,6 +269,8 @@ export default function CollectionsPage() {
           </div>
         }
       />
+
+      <WorkspaceNav />
 
       {currentProvider ? (
         <div
@@ -285,9 +289,9 @@ export default function CollectionsPage() {
         </div>
       ) : null}
 
-      <Card className="mb-6">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <Field id="filter-provider" label={`Provider — ${countryName(country)}`}>
+      <Card className="mb-5 p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field id="filter-provider" label={`Provider — ${countryName(country)}`} className="min-w-48 flex-1">
             <Select
               id="filter-provider"
               value={providerId}
@@ -302,7 +306,7 @@ export default function CollectionsPage() {
             </Select>
           </Field>
 
-          <Field id="filter-media" label="Tipo">
+          <Field id="filter-media" label="Tipo" className="min-w-32">
             <Select
               id="filter-media"
               value={mediaType}
@@ -314,7 +318,7 @@ export default function CollectionsPage() {
             </Select>
           </Field>
 
-          <Field id="filter-origin" label="Origine">
+          <Field id="filter-origin" label="Origine" className="min-w-40">
             <Select
               id="filter-origin"
               value={origin}
@@ -327,7 +331,7 @@ export default function CollectionsPage() {
             </Select>
           </Field>
 
-          <Field id="filter-kind" label="Costruzione">
+          <Field id="filter-kind" label="Costruzione" className="min-w-44">
             <Select
               id="filter-kind"
               value={kind}
@@ -342,7 +346,7 @@ export default function CollectionsPage() {
             </Select>
           </Field>
 
-          <Field id="filter-active" label="Stato">
+          <Field id="filter-active" label="Stato" className="min-w-36">
             <Select
               id="filter-active"
               value={isActive}

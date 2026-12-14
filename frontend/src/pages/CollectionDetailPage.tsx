@@ -250,7 +250,7 @@ export default function CollectionDetailPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Collezione"
+        eyebrow="Collezione dinamica"
         title={data.name}
         description={`${collectionProviderName(data)} · ${
           data.media_type === "MOVIE" ? "Film" : "Serie"
@@ -402,34 +402,42 @@ export default function CollectionDetailPage() {
                 />
               </span>
             </div>
-            <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-ink-muted">Da aggiungere</dt>
+            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-success/30 bg-success-soft/40 px-2.5 py-2">
+                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-success/90">
+                  Da aggiungere
+                </dt>
                 <dd
-                  className="text-lg font-semibold text-ink"
+                  className="mt-1 text-xl font-semibold tabular-nums text-success"
                   data-testid="source-preview-to-add"
                 >
                   +{formatNumber(sourcePreview.data.counts.to_add)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-ink-muted">Da rimuovere</dt>
+              <div className="rounded-lg border border-danger/30 bg-danger-soft/40 px-2.5 py-2">
+                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-danger/90">
+                  Da rimuovere
+                </dt>
                 <dd
-                  className="text-lg font-semibold text-ink"
+                  className="mt-1 text-xl font-semibold tabular-nums text-danger"
                   data-testid="source-preview-to-remove"
                 >
                   −{formatNumber(sourcePreview.data.counts.to_remove)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-ink-muted">Invariati</dt>
-                <dd className="text-lg font-semibold text-ink">
+              <div className="rounded-lg border border-line bg-surface-inset px-2.5 py-2">
+                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-ink-muted">
+                  Invariati
+                </dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-ink">
                   {formatNumber(sourcePreview.data.counts.unchanged)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-ink-muted">Non risolti</dt>
-                <dd className="text-lg font-semibold text-ink">
+              <div className="rounded-lg border border-line bg-surface-inset px-2.5 py-2">
+                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-ink-muted">
+                  Non risolti
+                </dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-warning">
                   {formatNumber(sourcePreview.data.counts.unresolved)}
                 </dd>
               </div>

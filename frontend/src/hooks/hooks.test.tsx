@@ -110,6 +110,11 @@ describe("mutation hooks", () => {
     ["useLogout", () => mutations.useLogout(), undefined],
     ["useBootstrap", () => mutations.useBootstrap(), { token: "t", email: "a@b.c", password: "secret" }],
     ["useAcquireCollection", () => mutations.useAcquireCollection("c1"), undefined],
+    [
+      "useAcquireProviderCollections",
+      () => mutations.useAcquireProviderCollections(),
+      ["c1", "c2"],
+    ],
     ["useCreateTarget", () => mutations.useCreateTarget(), { name: "List", private: false, media_type: "MOVIE" }],
     ["useCreateCollection", () => mutations.useCreateCollection(), { name: "Coll", slug: "coll" }],
     ["useUpdateCollection", () => mutations.useUpdateCollection("c1"), { name: "Coll" }],

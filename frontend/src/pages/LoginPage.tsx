@@ -6,7 +6,7 @@ import { useSession } from "../hooks/queries";
 import { ErrorState } from "../components/ui/feedback";
 import { Button, Field, Input } from "../components/ui/primitives";
 import { ThemeToggle } from "../components/ui/theme-toggle";
-import { IconShield } from "../components/ui/icons";
+import { IconLogoMark } from "../components/ui/icons";
 import { safeNextPath } from "../lib/navigation";
 import { loginSchema, type LoginValues } from "../lib/validation";
 
@@ -46,15 +46,18 @@ export default function LoginPage() {
       </div>
 
       <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop lg:grid-cols-2">
-        <div className="hidden flex-col justify-between gap-8 border-r border-line bg-surface-muted p-8 lg:flex">
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-contrast">
-              <IconShield />
+        <div className="hidden flex-col justify-between gap-8 border-r border-line bg-gradient-to-br from-surface-muted via-surface to-surface p-8 lg:flex">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white">
+              <IconLogoMark />
             </span>
             <span className="text-lg font-semibold tracking-tight">MdbUP</span>
+            <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[0.58rem] font-semibold tabular-nums text-accent">
+              v0.2
+            </span>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">
+            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-accent">
               Control plane
             </p>
             <h2 className="mt-2 text-2xl font-semibold leading-tight text-ink">
@@ -64,6 +67,17 @@ export default function LoginPage() {
               Snapshot verificati, piani di sincronizzazione con soglie di rimozione e
               approvazione esplicita prima di ogni scrittura remota.
             </p>
+          <div className="mt-5 flex flex-wrap gap-1.5">
+            {["JustWatch", "TMDb", "TheTVDB", "MDBList"].map((source) => (
+              <span
+                key={source}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/70 px-2 py-0.5 text-[0.65rem] text-ink-muted"
+              >
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
+                {source}
+              </span>
+            ))}
+          </div>
           </div>
           <p className="text-xs text-ink-faint">
             Dati di disponibilità: TMDb (powered by JustWatch).

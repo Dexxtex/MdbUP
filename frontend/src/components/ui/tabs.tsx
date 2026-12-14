@@ -34,7 +34,7 @@ export function Tabs({
       aria-label={label}
       data-testid={testId}
       className={cn(
-        "mb-4 flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1",
+        "mb-4 flex flex-wrap gap-1 rounded-xl border border-line bg-surface-inset p-1",
         className,
       )}
     >
@@ -63,8 +63,8 @@ export function Tabs({
               "inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               selected
-                ? "bg-accent-soft text-accent"
-                : "text-ink-muted hover:bg-surface-muted hover:text-ink",
+                ? "border border-accent/30 bg-accent-soft text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]"
+                : "border border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink",
             )}
           >
             {tab.icon}

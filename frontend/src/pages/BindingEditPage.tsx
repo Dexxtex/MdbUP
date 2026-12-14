@@ -156,7 +156,7 @@ export default function BindingEditPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Binding"
+        eyebrow="Workspace MDBList"
         title="Modifica binding"
         description={`${data.collection?.name ?? data.collection_id.slice(0, 8)} → ${
           data.target?.name ?? data.target_id.slice(0, 8)

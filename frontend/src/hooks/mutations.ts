@@ -152,6 +152,36 @@ export function useAcquireCollection(collectionId: string) {
   });
 }
 
+/**
+ * Acquisisce in sequenza le collezioni collegate a un provider: è l'azione
+ * "Sincronizza" della pagina Provider. Ogni richiesta è tracciata dal backend.
+ */
+export function useAcquireProviderCollections() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (collectionIds: string[]): Promise<AcquireOut[]> => {
+      const results: AcquireOut[] = [];
+      for (const id of collectionIds) {
+        results.push(
+          await apiFetch<AcquireOut>(`/collections/${id}/acquire`, {
+            method: "POST",
+            body: {},
+          }),
+        );
+      }
+      return results;
+    },
+    onSuccess: (_results, collectionIds) => {
+      for (const id of collectionIds) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.collection(id) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.collectionSnapshots(id) });
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections({}) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
 export function useCreateTarget() {
   const queryClient = useQueryClient();
   return useMutation({

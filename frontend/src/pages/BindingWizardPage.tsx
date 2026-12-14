@@ -1064,6 +1064,7 @@ export default function BindingWizardPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Workspace MDBList"
         title="Nuovo binding"
         description="Tre passaggi: collezione, lista MDBList con le regole, anteprima e conferma."
         actions={

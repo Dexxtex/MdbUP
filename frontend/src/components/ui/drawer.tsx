@@ -88,7 +88,7 @@ export function Drawer({
             : cn("max-h-[90vh] rounded-xl", width),
         )}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-line bg-surface-elevated/60 px-5 py-4">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold text-ink">
               {title}
