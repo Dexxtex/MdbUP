@@ -457,3 +457,37 @@ def count_operations_with_error(db: Session, run_id: uuid.UUID, error_code: str)
         )
         or 0
     )
+
+
+def operation_counts_for_runs(
+    db: Session, run_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, int]]:
+    ids = list(dict.fromkeys(run_ids))
+    if not ids:
+        return {}
+    stmt = (
+        select(SyncOperation.run_id, SyncOperation.status, func.count())
+        .where(SyncOperation.run_id.in_(ids))
+        .group_by(SyncOperation.run_id, SyncOperation.status)
+    )
+    counts: dict[uuid.UUID, dict[str, int]] = {}
+    for run_id, status, total in db.execute(stmt).all():
+        counts.setdefault(run_id, {})[status] = int(total)
+    return counts
+
+
+def count_operations_with_error_for_runs(
+    db: Session, run_ids: Sequence[uuid.UUID], error_code: str
+) -> dict[uuid.UUID, int]:
+    ids = list(dict.fromkeys(run_ids))
+    if not ids:
+        return {}
+    stmt = (
+        select(SyncOperation.run_id, func.count())
+        .where(
+            SyncOperation.run_id.in_(ids),
+            SyncOperation.error_code == error_code,
+        )
+        .group_by(SyncOperation.run_id)
+    )
+    return {run_id: int(total) for run_id, total in db.execute(stmt).all()}

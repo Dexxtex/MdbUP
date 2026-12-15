@@ -210,7 +210,7 @@ export default function DashboardPage() {
   const [diffBinding, setDiffBinding] = useState<Binding | null>(null);
   const navigate = useNavigate();
   const startRun = useStartRun();
-  const dashboard = useDashboard();
+  const dashboard = useDashboard({ poll: true });
   const bindings = useBindings();
   const runs = useRuns({});
   const systemStatus = useSystemStatus();

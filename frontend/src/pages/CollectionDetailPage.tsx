@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   useAcquireCollection,
@@ -195,11 +195,18 @@ export default function CollectionDetailPage() {
   const navigate = useNavigate();
   const collection = useCollection(collectionId);
   const deleteCollection = useDeleteCollection();
-  const snapshots = useCollectionSnapshots(collectionId);
+  // Le collezioni statiche non mostrano lo storico snapshot: evita la richiesta inutile.
+  const snapshots = useCollectionSnapshots(
+    collection.data?.kind === "STATIC" ? undefined : collectionId,
+  );
   const acquire = useAcquireCollection(collectionId ?? "");
   const [sourcePreviewId, setSourcePreviewId] = useState<string | undefined>();
   const [itemSearch, setItemSearch] = useState("");
-  const deferredItemSearch = useDeferredValue(itemSearch);
+  const [debouncedItemSearch, setDebouncedItemSearch] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedItemSearch(itemSearch.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [itemSearch]);
   const createSourcePreview = useCreatePreview();
   const sourcePreview = usePreview(sourcePreviewId);
   const latestSnapshotId =
@@ -208,7 +215,7 @@ export default function CollectionDetailPage() {
   const snapshotItems = useSnapshotItems(
     showJustWatchData ? latestSnapshotId : undefined,
     50,
-    deferredItemSearch,
+    debouncedItemSearch,
   );
   const showEpisodeEvents =
     collection.data?.media_type === "SHOW" && showJustWatchData;

@@ -32,10 +32,10 @@ export function DiffSyncDrawer({
   const [runId, setRunId] = useState<string | null>(null);
   const startedFor = useRef<string | null>(null);
 
-  const preview = usePreview(previewId ?? undefined);
-  const run = useRun(runId ?? undefined);
+  const preview = usePreview(open ? previewId ?? undefined : undefined);
+  const run = useRun(open ? runId ?? undefined : undefined);
   const active = isActiveRun(run.data?.status);
-  const operations = useRunOperations(runId ?? undefined, active);
+  const operations = useRunOperations(open ? runId ?? undefined : undefined, open && active);
 
   // Ogni apertura (o cambio binding) ricalcola il piano: niente anteprima stantia.
   useEffect(() => {

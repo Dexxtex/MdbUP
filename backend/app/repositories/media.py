@@ -87,3 +87,11 @@ def count_media(db: Session) -> int:
 
 def find_by_id(db: Session, media_id: uuid.UUID) -> Media | None:
     return db.get(Media, media_id)
+
+
+def find_by_ids(db: Session, media_ids: list[uuid.UUID] | set[uuid.UUID]) -> dict[uuid.UUID, Media]:
+    ids = list(dict.fromkeys(media_ids))
+    if not ids:
+        return {}
+    rows = db.scalars(select(Media).where(Media.id.in_(ids))).all()
+    return {media.id: media for media in rows}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useCountry } from "../app/country-context";
 import { countryName } from "../lib/countries";
-import { isActiveRun, useProviders, useRun, useRunOperations, useRuns } from "../hooks/queries";
+import { isActiveRun, isPollingRun, useProviders, useRun, useRunOperations, useRuns } from "../hooks/queries";
 import type { Operation, Run, RunStatus } from "../api/types";
 import { DataTable, type Column } from "../components/ui/data-table";
 import { Drawer } from "../components/ui/drawer";
@@ -158,7 +158,7 @@ export default function RunsPage() {
 
   const detailRun = useRun(selectedRun?.id);
   const detailActive = isActiveRun(detailRun.data?.status);
-  const operations = useRunOperations(selectedRun?.id, detailActive);
+  const operations = useRunOperations(selectedRun?.id, isPollingRun(detailRun.data?.status));
   const shownRun = detailRun.data ?? selectedRun;
 
   return (

@@ -106,7 +106,6 @@ export function useLogin() {
           csrf_token: data.csrf_token,
         });
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.session });
     },
   });
 }
@@ -140,11 +139,9 @@ export function useAcquireCollection(collectionId: string) {
         body: {},
       }),
     onSuccess: () => {
+      // La chiave collection(id) è prefisso di snapshots/items: una sola invalidazione basta.
       void queryClient.invalidateQueries({
         queryKey: queryKeys.collection(collectionId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.collectionSnapshots(collectionId),
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.collections({}) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
@@ -189,7 +186,6 @@ export function useAcquireProviderCollections() {
     onSettled: (_data, _error, collectionIds) => {
       for (const id of collectionIds) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.collection(id) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.collectionSnapshots(id) });
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.collections({}) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
@@ -532,8 +528,15 @@ function patchStaticItems(
 
 function invalidateStatic(queryClient: ReturnType<typeof useQueryClient>, collectionId: string) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.staticItems(collectionId) });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.collection(collectionId) });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.collectionSnapshots(collectionId) });
+  invalidateStaticMetadata(queryClient, collectionId);
+}
+
+/** Dopo una mutation riuscita la lista item è già in cache: invalida solo i metadati. */
+function invalidateStaticMetadata(
+  queryClient: ReturnType<typeof useQueryClient>,
+  collectionId: string,
+) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.collection(collectionId), exact: true });
   void queryClient.invalidateQueries({ queryKey: ["collections"] });
   void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
 }
@@ -547,7 +550,10 @@ export function useAddStaticItems(collectionId: string) {
         method: "POST",
         body: { items },
       }),
-    onSuccess: () => invalidateStatic(queryClient, collectionId),
+    onSuccess: (response) => {
+      queryClient.setQueryData(queryKeys.staticItems(collectionId), response);
+      invalidateStaticMetadata(queryClient, collectionId);
+    },
   });
 }
 
@@ -571,9 +577,9 @@ export function useRemoveStaticItems(collectionId: string) {
     },
     onSuccess: (response) => {
       queryClient.setQueryData(queryKeys.staticItems(collectionId), response);
+      invalidateStaticMetadata(queryClient, collectionId);
     },
     onError: () => invalidateStatic(queryClient, collectionId),
-    onSettled: () => invalidateStatic(queryClient, collectionId),
   });
 }
 
@@ -602,9 +608,9 @@ export function useReorderStaticItems(collectionId: string) {
     },
     onSuccess: (response) => {
       queryClient.setQueryData(queryKeys.staticItems(collectionId), response);
+      invalidateStaticMetadata(queryClient, collectionId);
     },
     onError: () => invalidateStatic(queryClient, collectionId),
-    onSettled: () => invalidateStatic(queryClient, collectionId),
   });
 }
 
@@ -624,6 +630,9 @@ export function useAddStaticItemsAny() {
         method: "POST",
         body: { items },
       }),
-    onSuccess: (_response, variables) => invalidateStatic(queryClient, variables.collectionId),
+    onSuccess: (response, variables) => {
+      queryClient.setQueryData(queryKeys.staticItems(variables.collectionId), response);
+      invalidateStaticMetadata(queryClient, variables.collectionId);
+    },
   });
 }

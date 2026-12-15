@@ -64,7 +64,7 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
   const itemsQuery = useStaticItems(collection.id);
   const remove = useRemoveStaticItems(collection.id);
   const reorder = useReorderStaticItems(collection.id);
-  const bindings = useBindings();
+  const bindings = useBindings({ collectionId: collection.id });
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -82,7 +82,14 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
     return items.filter((item) => (item.title ?? "").toLowerCase().includes(needle));
   }, [items, query]);
 
-  const ids = items.map((item) => item.media_id ?? "").filter(Boolean);
+  const ids = useMemo(
+    () => items.map((item) => item.media_id ?? "").filter(Boolean),
+    [items],
+  );
+  const indexById = useMemo(
+    () => new Map(ids.map((mediaId, index) => [mediaId, index])),
+    [ids],
+  );
 
   const toggle = (mediaId: string) => {
     setSelected((current) => {
@@ -108,7 +115,7 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
   };
 
   const move = (mediaId: string, delta: -1 | 1) => {
-    const index = ids.indexOf(mediaId);
+    const index = indexById.get(mediaId) ?? -1;
     const target = index + delta;
     if (index < 0 || target < 0 || target >= ids.length) return;
     const next = [...ids];
@@ -288,7 +295,7 @@ export function StaticItemsPanel({ collection }: { collection: Collection }) {
                   {filtered.map((item) => {
                     const mediaId = item.media_id ?? "";
                     const checked = selected.has(mediaId);
-                    const index = ids.indexOf(mediaId);
+                    const index = indexById.get(mediaId) ?? -1;
                     return (
                       <tr
                         key={mediaId || item.source_item_id}

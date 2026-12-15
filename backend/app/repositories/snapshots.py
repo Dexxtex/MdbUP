@@ -95,20 +95,34 @@ def latest_snapshots_for(
     *,
     valid_only: bool = False,
 ) -> dict[uuid.UUID, CollectionSnapshot]:
-    """Most recent snapshot per collection (optionally only valid ones)."""
+    """Most recent snapshot per collection (optionally only valid ones).
+
+    Uses a window function so the database returns only one row per collection
+    instead of streaming the whole snapshot history into Python.
+    """
     if not collection_ids:
         return {}
+    ranked = select(
+        CollectionSnapshot.id.label("snapshot_id"),
+        func.row_number()
+        .over(
+            partition_by=CollectionSnapshot.collection_id,
+            order_by=[
+                CollectionSnapshot.started_at.desc(),
+                CollectionSnapshot.id.desc(),
+            ],
+        )
+        .label("rank"),
+    ).where(CollectionSnapshot.collection_id.in_(collection_ids))
+    if valid_only:
+        ranked = ranked.where(CollectionSnapshot.is_valid.is_(True))
+    ranked_subq = ranked.subquery()
     stmt = (
         select(CollectionSnapshot)
-        .where(CollectionSnapshot.collection_id.in_(collection_ids))
-        .order_by(CollectionSnapshot.started_at.desc())
+        .join(ranked_subq, CollectionSnapshot.id == ranked_subq.c.snapshot_id)
+        .where(ranked_subq.c.rank == 1)
     )
-    if valid_only:
-        stmt = stmt.where(CollectionSnapshot.is_valid.is_(True))
-    latest: dict[uuid.UUID, CollectionSnapshot] = {}
-    for snapshot in db.scalars(stmt).all():
-        latest.setdefault(snapshot.collection_id, snapshot)
-    return latest
+    return {snapshot.collection_id: snapshot for snapshot in db.scalars(stmt).all()}
 
 
 def add_item(

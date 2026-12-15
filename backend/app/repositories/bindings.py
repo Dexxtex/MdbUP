@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.time import utcnow
@@ -27,21 +28,67 @@ def get_by_collection_target(
     )
 
 
-def list_bindings(
-    db: Session,
+def _apply_binding_filters(
+    stmt: Any,
     *,
-    collection_id: uuid.UUID | None = None,
-    target_id: uuid.UUID | None = None,
-    enabled: bool | None = None,
-) -> list[SyncBinding]:
-    stmt = select(SyncBinding)
+    collection_id: uuid.UUID | None,
+    target_id: uuid.UUID | None,
+    enabled: bool | None,
+):
     if collection_id is not None:
         stmt = stmt.where(SyncBinding.collection_id == collection_id)
     if target_id is not None:
         stmt = stmt.where(SyncBinding.target_id == target_id)
     if enabled is not None:
         stmt = stmt.where(SyncBinding.is_enabled.is_(enabled))
-    return list(db.scalars(stmt.order_by(SyncBinding.created_at.desc())).all())
+    return stmt
+
+
+def list_bindings(
+    db: Session,
+    *,
+    collection_id: uuid.UUID | None = None,
+    target_id: uuid.UUID | None = None,
+    enabled: bool | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[SyncBinding]:
+    stmt = select(SyncBinding)
+    stmt = _apply_binding_filters(
+        stmt, collection_id=collection_id, target_id=target_id, enabled=enabled
+    )
+    stmt = stmt.order_by(SyncBinding.created_at.desc())
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(db.scalars(stmt).all())
+
+
+def count_bindings(
+    db: Session,
+    *,
+    collection_id: uuid.UUID | None = None,
+    target_id: uuid.UUID | None = None,
+    enabled: bool | None = None,
+) -> int:
+    stmt = _apply_binding_filters(
+        select(func.count()).select_from(SyncBinding),
+        collection_id=collection_id,
+        target_id=target_id,
+        enabled=enabled,
+    )
+    return int(db.scalar(stmt) or 0)
+
+
+def list_bindings_by_ids(
+    db: Session, binding_ids: list[uuid.UUID] | set[uuid.UUID]
+) -> dict[uuid.UUID, SyncBinding]:
+    ids = list(dict.fromkeys(binding_ids))
+    if not ids:
+        return {}
+    rows = db.scalars(select(SyncBinding).where(SyncBinding.id.in_(ids))).all()
+    return {binding.id: binding for binding in rows}
 
 
 def create_binding(

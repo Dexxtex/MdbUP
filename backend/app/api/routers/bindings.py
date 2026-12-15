@@ -74,17 +74,24 @@ def list_bindings(
     db: Session = Depends(get_db_dep),
     _user: AppUser = Depends(get_current_user),
 ) -> schemas_sync.BindingListOut:
-    items = bindings_service.list_bindings(
+    start = (page - 1) * page_size
+    total = bindings_service.count_bindings(
         db, collection_id=collection_id, target_id=target_id, enabled=enabled
     )
-    start = (page - 1) * page_size
-    page_items = items[start : start + page_size]
+    items = bindings_service.list_bindings(
+        db,
+        collection_id=collection_id,
+        target_id=target_id,
+        enabled=enabled,
+        limit=page_size,
+        offset=start,
+    )
     return schemas_sync.BindingListOut(
-        items=[_binding_out(item) for item in page_items],
-        total=len(items),
+        items=[_binding_out(item) for item in items],
+        total=total,
         page=page,
         page_size=page_size,
-        has_more=start + page_size < len(items),
+        has_more=start + page_size < total,
     )
 
 

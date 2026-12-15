@@ -98,6 +98,25 @@ def list_collections(
     return [_summary(row, providers, sources.get(row.source_id), latest, valid) for row in rows]
 
 
+def list_collection_summaries_by_ids(
+    db: Session, collection_ids: list[uuid.UUID] | set[uuid.UUID]
+) -> dict[uuid.UUID, CollectionSummary]:
+    ids = list(dict.fromkeys(collection_ids))
+    if not ids:
+        return {}
+    rows = collections_repo.list_collections_by_ids(db, ids)
+    if not rows:
+        return {}
+    latest = snapshots_repo.latest_snapshots_for(db, ids)
+    valid = snapshots_repo.latest_snapshots_for(db, ids, valid_only=True)
+    providers = {provider.id: provider for provider in providers_repo.list_providers(db)}
+    sources = {source.id: source for source in sources_repo.list_sources(db)}
+    summaries = [
+        _summary(row, providers, sources.get(row.source_id), latest, valid) for row in rows
+    ]
+    return {summary.id: summary for summary in summaries}
+
+
 def get_collection(db: Session, collection_id: uuid.UUID) -> CollectionSummary:
     row = collections_repo.get_collection(db, collection_id)
     if row is None:

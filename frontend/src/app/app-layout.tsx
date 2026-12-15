@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -8,7 +9,7 @@ import {
 } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useLogout } from "../hooks/mutations";
-import { useDashboard, useRuns, useSession, useSources, useSystemStatus } from "../hooks/queries";
+import { useDashboard, useSession, useSources, useSystemStatus } from "../hooks/queries";
 import { Button } from "../components/ui/primitives";
 import { HealthCluster } from "../components/ui/health-cluster";
 import { CommandPalette } from "../components/ui/command-palette";
@@ -229,7 +230,6 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const session = useSession();
-  const approvals = useRuns({ status: "AWAITING_APPROVAL" });
   const systemStatus = useSystemStatus();
   const sources = useSources();
   const dashboard = useDashboard();
@@ -309,7 +309,7 @@ export function AppLayout() {
     }
   };
 
-  const pendingApprovals = approvals.data?.total ?? 0;
+  const pendingApprovals = systemStatus.data?.pending_approvals ?? 0;
   const section = currentSection(location.pathname);
   const version =
     typeof systemStatus.data?.version === "string" && systemStatus.data.version
@@ -537,7 +537,13 @@ export function AppLayout() {
             <div aria-live="polite" className="sr-only">
               {section}
             </div>
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className="py-10 text-center text-sm text-ink-muted">Caricamento…</div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </main>
 
           <footer className="border-t border-line">

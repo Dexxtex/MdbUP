@@ -58,16 +58,15 @@ def get_dashboard(db: Session, settings: Settings) -> DashboardSummary:
     sources = sources_repo.list_sources(db)
     # ``Source.status`` only moves on a manual healthcheck; reconcile it with the
     # stored credential before anything reads it (rows, counters and alerts).
-    source_status = {source.id: sources_service.effective_status(db, source) for source in sources}
+    source_status = sources_service.bulk_effective_status(db, sources)
     collections = collections_repo.list_collections(db)
-    latest_snapshots = snapshots_repo.latest_snapshots_for(
-        db, [collection.id for collection in collections]
-    )
+    collections_by_id = {collection.id: collection for collection in collections}
+    latest_snapshots = snapshots_repo.latest_snapshots_for(db, list(collections_by_id))
     snapshot_status_counts = snapshots_repo.count_by_status(db)
     job_counts = _job_counts(db)
     run_counts = _run_counts(db)
     counters = {
-        "providers": len(providers_repo.list_providers(db)),
+        "providers": providers_repo.count_providers(db),
         "collections": len(collections),
         "active_collections": sum(1 for collection in collections if collection.is_active),
         "media": media_repo.count_media(db),
@@ -120,7 +119,7 @@ def get_dashboard(db: Session, settings: Settings) -> DashboardSummary:
             }
             for source in sources
         ],
-        api_usage=_api_usage(db, sources),
+        api_usage=_api_usage(db, sources, collections_by_id),
     )
 
 
@@ -143,21 +142,43 @@ def _runs_per_day(binding: SyncBinding) -> float:
     return float(count)
 
 
-def _api_usage(db: Session, sources: list[Source]) -> dict[str, Any]:
+def _api_usage(
+    db: Session,
+    sources: list[Source],
+    collections_by_id: dict[uuid.UUID, Collection],
+) -> dict[str, Any]:
     source_key = {source.id: source.key for source in sources}
     bindings = list(db.scalars(select(SyncBinding).where(SyncBinding.is_enabled.is_(True))).all())
     tmdb_per_day = 0.0
     mdblist_per_day = 0.0
+    needed: list[tuple[SyncBinding, Collection, float]] = []
+    snapshot_ids: set[uuid.UUID] = set()
     for binding in bindings:
         runs = _runs_per_day(binding)
         if runs <= 0:
             continue
-        collection = db.get(Collection, binding.collection_id)
+        collection = collections_by_id.get(binding.collection_id)
         if collection is None:
             continue
-        snapshot = None
+        needed.append((binding, collection, runs))
         if collection.last_valid_snapshot_id is not None:
-            snapshot = snapshots_repo.get_snapshot(db, collection.last_valid_snapshot_id)
+            snapshot_ids.add(collection.last_valid_snapshot_id)
+    snapshots = (
+        {
+            snapshot.id: snapshot
+            for snapshot in db.scalars(
+                select(CollectionSnapshot).where(CollectionSnapshot.id.in_(snapshot_ids))
+            ).all()
+        }
+        if snapshot_ids
+        else {}
+    )
+    for _binding, collection, runs in needed:
+        snapshot = (
+            snapshots.get(collection.last_valid_snapshot_id)
+            if collection.last_valid_snapshot_id is not None
+            else None
+        )
         item_count = snapshot.items_count if snapshot is not None else 0
         filters = collection.filters or {}
         derived = bool(filters.get("derivation") or filters.get("shared_snapshot_collection_id"))

@@ -32,6 +32,16 @@ def list_targets(
     return list(db.scalars(stmt.order_by(MdblistTarget.name)).all())
 
 
+def list_targets_by_ids(
+    db: Session, target_ids: list[uuid.UUID] | set[uuid.UUID]
+) -> dict[uuid.UUID, MdblistTarget]:
+    ids = list(dict.fromkeys(target_ids))
+    if not ids:
+        return {}
+    rows = db.scalars(select(MdblistTarget).where(MdblistTarget.id.in_(ids))).all()
+    return {target.id: target for target in rows}
+
+
 def create_target(
     db: Session,
     *,

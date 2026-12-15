@@ -1,32 +1,43 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { CountryProvider, CountryUrlSync } from "./country-context";
 import { AppLayout } from "./app-layout";
 import { RequireSession } from "./require-session";
-import BindingEditPage from "../pages/BindingEditPage";
-import BindingWizardPage from "../pages/BindingWizardPage";
-import BindingsPage from "../pages/BindingsPage";
-import BootstrapPage from "../pages/BootstrapPage";
-import CatalogChangesPage from "../pages/CatalogChangesPage";
-import CollectionDetailPage from "../pages/CollectionDetailPage";
-import CollectionEditPage from "../pages/CollectionEditPage";
-import CollectionsPage from "../pages/CollectionsPage";
-import DashboardPage from "../pages/DashboardPage";
-import HelpPage from "../pages/HelpPage";
-import LoginPage from "../pages/LoginPage";
-import NotFoundPage from "../pages/NotFoundPage";
-import ProvidersPage from "../pages/ProvidersPage";
-import RulesPage from "../pages/RulesPage";
-import RunDetailPage from "../pages/RunDetailPage";
-import RunsPage from "../pages/RunsPage";
-import SettingsPage from "../pages/SettingsPage";
-import SourcesPage from "../pages/SourcesPage";
+
+const BindingEditPage = lazy(() => import("../pages/BindingEditPage"));
+const BindingWizardPage = lazy(() => import("../pages/BindingWizardPage"));
+const BindingsPage = lazy(() => import("../pages/BindingsPage"));
+const BootstrapPage = lazy(() => import("../pages/BootstrapPage"));
+const CatalogChangesPage = lazy(() => import("../pages/CatalogChangesPage"));
+const CollectionDetailPage = lazy(() => import("../pages/CollectionDetailPage"));
+const CollectionEditPage = lazy(() => import("../pages/CollectionEditPage"));
+const CollectionsPage = lazy(() => import("../pages/CollectionsPage"));
+const DashboardPage = lazy(() => import("../pages/DashboardPage"));
+const HelpPage = lazy(() => import("../pages/HelpPage"));
+const LoginPage = lazy(() => import("../pages/LoginPage"));
+const NotFoundPage = lazy(() => import("../pages/NotFoundPage"));
+const ProvidersPage = lazy(() => import("../pages/ProvidersPage"));
+const RulesPage = lazy(() => import("../pages/RulesPage"));
+const RunDetailPage = lazy(() => import("../pages/RunDetailPage"));
+const RunsPage = lazy(() => import("../pages/RunsPage"));
+const SettingsPage = lazy(() => import("../pages/SettingsPage"));
+const SourcesPage = lazy(() => import("../pages/SourcesPage"));
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-page text-sm text-ink-muted">
+      Caricamento…
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <BrowserRouter>
       <CountryProvider>
         <CountryUrlSync />
-        <Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/bootstrap" element={<BootstrapPage />} />
           <Route
@@ -55,7 +66,8 @@ export default function App() {
             <Route path="help" element={<HelpPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+          </Routes>
+        </Suspense>
       </CountryProvider>
     </BrowserRouter>
   );

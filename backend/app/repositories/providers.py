@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Provider, ProviderMapping
@@ -17,6 +17,20 @@ def list_providers(db: Session) -> list[Provider]:
 
 def get_provider(db: Session, provider_id: uuid.UUID) -> Provider | None:
     return db.get(Provider, provider_id)
+
+
+def list_providers_by_ids(
+    db: Session, provider_ids: list[uuid.UUID] | set[uuid.UUID]
+) -> dict[uuid.UUID, Provider]:
+    ids = list(dict.fromkeys(provider_ids))
+    if not ids:
+        return {}
+    rows = db.scalars(select(Provider).where(Provider.id.in_(ids))).all()
+    return {provider.id: provider for provider in rows}
+
+
+def count_providers(db: Session) -> int:
+    return int(db.scalar(select(func.count()).select_from(Provider)) or 0)
 
 
 def get_provider_by_slug(db: Session, slug: str) -> Provider | None:

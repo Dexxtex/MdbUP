@@ -40,21 +40,25 @@ function itemMediaType(item: SourceSearchItem, tab: SourceTabId): MediaType {
   return item.media_type ?? tabConfig(tab).mediaType ?? "MOVIE";
 }
 
-/** Chiave di identità usata per "già presente" contro le collezioni statiche. */
-function matchesMembership(
-  item: SourceSearchItem,
-  mediaType: MediaType,
-): (existing: {
+/** Chiavi di identità usate per "già presente" contro le collezioni statiche. */
+function membershipKeys(item: {
   tmdb_id?: number | null;
   tvdb_id?: number | null;
   media_type?: string | null;
-}) => boolean {
-  return (existing) => {
-    if ((existing.media_type ?? "") !== mediaType) return false;
-    if (item.tmdb_id != null && existing.tmdb_id != null) return existing.tmdb_id === item.tmdb_id;
-    if (item.tvdb_id != null && existing.tvdb_id != null) return existing.tvdb_id === item.tvdb_id;
-    return false;
-  };
+}): string[] {
+  const type = item.media_type ?? "";
+  const keys: string[] = [];
+  if (item.tmdb_id != null) keys.push(`${type}:tmdb:${item.tmdb_id}`);
+  if (item.tvdb_id != null) keys.push(`${type}:tvdb:${item.tvdb_id}`);
+  return keys;
+}
+
+function searchMembershipKeys(item: SourceSearchItem, mediaType: MediaType): string[] {
+  return membershipKeys({
+    tmdb_id: item.tmdb_id,
+    tvdb_id: item.tvdb_id,
+    media_type: mediaType,
+  });
 }
 
 /**
@@ -109,20 +113,25 @@ export default function SourcesPage() {
     () => staticCollections.map((collection) => collection.id),
     [staticCollections],
   );
-  const itemQueries = useStaticItemsMany(staticIds);
-
-  const membershipByCollection = useMemo(() => {
-    const map = new Map<string, SnapshotLookup[]>();
-    staticIds.forEach((id, index) => {
-      const items = itemQueries[index]?.data?.items ?? [];
-      map.set(id, items as SnapshotLookup[]);
-    });
-    return map;
-  }, [staticIds, itemQueries]);
-
   const { source, mediaType } = tabConfig(tab);
   const search = useSourceSearch(source, debounced, mediaType ?? "");
   const results = search.data?.items ?? [];
+  // La membership serve solo per mostrare i risultati di ricerca: non caricare
+  // tutte le collezioni statiche all'apertura della pagina.
+  const itemQueries = useStaticItemsMany(results.length > 0 ? staticIds : []);
+
+  const membershipByCollection = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    staticIds.forEach((id, index) => {
+      const items = (itemQueries[index]?.data?.items ?? []) as SnapshotLookup[];
+      const keys = new Set<string>();
+      for (const item of items) {
+        for (const key of membershipKeys(item)) keys.add(key);
+      }
+      map.set(id, keys);
+    });
+    return map;
+  }, [staticIds, itemQueries]);
 
   const addMutation = useAddStaticItemsAny();
 
@@ -306,11 +315,12 @@ export default function SourcesPage() {
                     staticCollections.map((collection) => {
                       const mediaType = itemMediaType(item, tab);
                       const compatible = collection.media_type === mediaType;
+                      const membership = membershipByCollection.get(collection.id);
                       const present =
                         compatible &&
-                        (membershipByCollection.get(collection.id) ?? []).some(
-                          matchesMembership(item, mediaType),
-                        );
+                        (membership
+                          ? searchMembershipKeys(item, mediaType).some((key) => membership.has(key))
+                          : false);
                       const target = preselect === collection.id;
                       if (!compatible) {
                         return (

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useApproveRun, useCancelRun } from "../hooks/mutations";
-import { isActiveRun, useRun, useRunOperations } from "../hooks/queries";
+import { isActiveRun, isPollingRun, useRun, useRunOperations } from "../hooks/queries";
 import type { Operation, OperationStatus } from "../api/types";
 import { DataTable, type Column } from "../components/ui/data-table";
 import {
@@ -216,8 +216,8 @@ function SampleInspector({
 export default function RunDetailPage() {
   const { runId } = useParams<{ runId: string }>();
   const run = useRun(runId);
-  const runIsActive = run.data ? isActiveRun(run.data.status) : false;
-  const operations = useRunOperations(runId, runIsActive);
+  const runIsPolling = run.data ? isPollingRun(run.data.status) : false;
+  const operations = useRunOperations(runId, runIsPolling);
   const approve = useApproveRun(runId ?? "");
   const cancel = useCancelRun(runId ?? "");
   const toast = useToast();

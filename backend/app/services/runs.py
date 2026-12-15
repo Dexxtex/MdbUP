@@ -118,10 +118,18 @@ def run_view(
     collection: Collection | None = None,
     target: MdblistTarget | None = None,
     provider_name: str | None = None,
+    operation_counts: dict[str, int] | None = None,
+    not_found_count: int | None = None,
 ) -> RunView:
-    counts = runs_repo.operation_counts(db, run.id)
+    counts = (
+        operation_counts if operation_counts is not None else runs_repo.operation_counts(db, run.id)
+    )
     skipped = counts.get(SyncOperationStatus.SKIPPED.value, 0)
-    not_found = runs_repo.count_operations_with_error(db, run.id, "MDBLIST_NOT_FOUND")
+    not_found = (
+        not_found_count
+        if not_found_count is not None
+        else runs_repo.count_operations_with_error(db, run.id, "MDBLIST_NOT_FOUND")
+    )
     summary = run.summary or {}
     return RunView(
         id=run.id,
@@ -205,10 +213,29 @@ def list_runs(
         provider_id=provider_id,
         media_type=media_type,
     )
-    collections = {row.id: row for row in collections_repo.list_collections(db)}
-    targets = {row.id: row for row in targets_repo.list_targets(db)}
-    bindings = {row.id: row for row in bindings_repo.list_bindings(db)}
-    providers = {row.id: row for row in providers_repo.list_providers(db)}
+    if not rows:
+        return [], total
+    run_ids = [row.id for row in rows]
+    operation_counts = runs_repo.operation_counts_for_runs(db, run_ids)
+    not_found_counts = runs_repo.count_operations_with_error_for_runs(
+        db, run_ids, "MDBLIST_NOT_FOUND"
+    )
+    bindings = bindings_repo.list_bindings_by_ids(db, {row.binding_id for row in rows})
+    collections = {
+        row.id: row
+        for row in collections_repo.list_collections_by_ids(
+            db, {binding.collection_id for binding in bindings.values()}
+        )
+    }
+    targets = targets_repo.list_targets_by_ids(db, {row.target_id for row in rows})
+    providers = providers_repo.list_providers_by_ids(
+        db,
+        {
+            collection.provider_id
+            for collection in collections.values()
+            if collection.provider_id is not None
+        },
+    )
     views = []
     for row in rows:
         binding = bindings.get(row.binding_id)
@@ -225,6 +252,8 @@ def list_runs(
                 collection=collection,
                 target=targets.get(row.target_id),
                 provider_name=provider.name if provider is not None else None,
+                operation_counts=operation_counts.get(row.id, {}),
+                not_found_count=not_found_counts.get(row.id, 0),
             )
         )
     return views, total
@@ -270,11 +299,16 @@ def list_operations(
         offset=(page - 1) * page_size,
     )
     total = runs_repo.count_operations(db, run_id, status=status, action=action)
-    return [_operation_view(db, row) for row in rows], total
+    media_by_id = media_repo.find_by_ids(
+        db, {row.media_id for row in rows if row.media_id is not None}
+    )
+    return [
+        _operation_view(row, media_by_id.get(row.media_id) if row.media_id is not None else None)
+        for row in rows
+    ], total
 
 
-def _operation_view(db: Session, operation: SyncOperation) -> OperationView:
-    media = media_repo.find_by_id(db, operation.media_id) if operation.media_id else None
+def _operation_view(operation: SyncOperation, media: Any | None) -> OperationView:
     return OperationView(
         id=operation.id,
         run_id=operation.run_id,

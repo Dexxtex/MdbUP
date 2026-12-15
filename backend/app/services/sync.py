@@ -999,10 +999,11 @@ def _media_id_for_key(
 
 def _source_media_ids(db: Session, snapshot: CollectionSnapshot) -> dict[MediaKey, uuid.UUID]:
     result: dict[MediaKey, uuid.UUID] = {}
+    items_snapshot_id = snapshots_repo.items_snapshot_id(db, snapshot)
     stmt = (
         select(SnapshotItem, Media)
         .outerjoin(Media, SnapshotItem.media_id == Media.id)
-        .where(SnapshotItem.snapshot_id == snapshot.id)
+        .where(SnapshotItem.snapshot_id == items_snapshot_id)
         .order_by(SnapshotItem.position)
     )
     for item, media in db.execute(stmt).all():

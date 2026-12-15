@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCountry } from "../app/country-context";
 import { countryName } from "../lib/countries";
@@ -139,8 +139,12 @@ export default function CatalogChangesPage() {
   const [sourceKey, setSourceKey] = useState("");
   const [direction, setDirection] = useState<"" | CatalogChangeDirection>("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const deferredSearch = useDeferredValue(search);
+  useEffect(() => {
+    const timer = globalThis.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => globalThis.clearTimeout(timer);
+  }, [search]);
   const { country } = useCountry();
   const providers = useProviders(country);
   const dashboard = useDashboard();
@@ -150,20 +154,16 @@ export default function CatalogChangesPage() {
     mediaType,
     sourceKey,
     direction,
-    search: deferredSearch,
+    search: debouncedSearch,
     page,
     pageSize: 50,
   });
-
-  useEffect(() => {
-    setPage(1);
-  }, [window, providerId, mediaType, sourceKey, direction, deferredSearch]);
 
   const data = changes.data;
   const counters = data?.counters;
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   const hasFilters = Boolean(
-    providerId || mediaType || sourceKey || direction || deferredSearch.trim() || window !== "24h",
+    providerId || mediaType || sourceKey || direction || debouncedSearch || window !== "24h",
   );
   const dashboardData = dashboard.data;
   const onlineSources = (dashboardData?.sources ?? []).filter((source) => source.status === "OK");
@@ -261,7 +261,10 @@ export default function CatalogChangesPage() {
                     key={option.value}
                     testId={`catalog-window-${option.value}`}
                     pressed={window === option.value}
-                    onClick={() => setWindow(option.value)}
+                    onClick={() => {
+                      setWindow(option.value);
+                      setPage(1);
+                    }}
                   >
                     {option.label}
                   </ToggleChip>
@@ -274,7 +277,10 @@ export default function CatalogChangesPage() {
               <Select
                 id="catalog-provider"
                 value={providerId}
-                onChange={(event) => setProviderId(event.target.value)}
+                onChange={(event) => {
+                  setProviderId(event.target.value);
+                  setPage(1);
+                }}
                 className="min-h-9 py-1.5 text-xs"
               >
                 <option value="">Tutti i provider</option>
@@ -291,7 +297,10 @@ export default function CatalogChangesPage() {
               <Select
                 id="catalog-media"
                 value={mediaType}
-                onChange={(event) => setMediaType(event.target.value as "" | MediaType)}
+                onChange={(event) => {
+                  setMediaType(event.target.value as "" | MediaType);
+                  setPage(1);
+                }}
                 className="min-h-9 py-1.5 text-xs"
               >
                 <option value="">Film e serie</option>
@@ -305,7 +314,10 @@ export default function CatalogChangesPage() {
               <Select
                 id="catalog-source"
                 value={sourceKey}
-                onChange={(event) => setSourceKey(event.target.value)}
+                onChange={(event) => {
+                  setSourceKey(event.target.value);
+                  setPage(1);
+                }}
                 className="min-h-9 py-1.5 text-xs"
               >
                 <option value="">JustWatch e TMDb</option>
@@ -319,7 +331,10 @@ export default function CatalogChangesPage() {
               <Select
                 id="catalog-direction"
                 value={direction}
-                onChange={(event) => setDirection(event.target.value as "" | CatalogChangeDirection)}
+                onChange={(event) => {
+                  setDirection(event.target.value as "" | CatalogChangeDirection);
+                  setPage(1);
+                }}
                 className="min-h-9 py-1.5 text-xs"
               >
                 <option value="">Tutti</option>
@@ -340,7 +355,10 @@ export default function CatalogChangesPage() {
                 <Input
                   id="catalog-search"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
                   placeholder="Titolo del film o della serie…"
                   className="min-h-9 py-1.5 pl-8 text-xs"
                 />

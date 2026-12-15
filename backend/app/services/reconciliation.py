@@ -20,7 +20,7 @@ from app.integrations.mdblist.models import MdbListListItem
 from app.repositories import runs as runs_repo
 from app.services.planning import MediaKey, remote_key, reorder_chunks
 
-DEFAULT_PAGE_SIZE = 100
+DEFAULT_PAGE_SIZE = 1000  # MDBList consente limit fino a 1000
 DEFAULT_MAX_PAGES = 1000
 
 

@@ -13,10 +13,11 @@ import { useToast } from "./toast";
  * binding (Anteprima & Sync).
  */
 export function QuickSyncMenu() {
-  const bindings = useBindings();
+  const [open, setOpen] = useState(false);
+  // Il menu è chiuso per default: non serve scaricare i binding su ogni route.
+  const bindings = useBindings({}, { enabled: open });
   const startRun = useStartRun();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {

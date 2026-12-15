@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
 export interface Column<T> {
@@ -21,9 +21,31 @@ export interface DataTableProps<T> {
   cardActions?: (row: T) => ReactNode;
 }
 
+const DESKTOP_QUERY = "(min-width: 768px)";
+
+/** Una sola variante (tabella o card) entra nel DOM: evita di renderizzare due volte le righe. */
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(DESKTOP_QUERY).matches
+      : true,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => setIsDesktop(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  return isDesktop;
+}
+
 /**
  * Tabella accessibile su `md+`, elenco di definizioni su mobile: nessuno
- * scroll orizzontale a 320 px.
+ * scroll orizzontale a 320 px. Viene montata una sola variante per viewport.
  */
 export function DataTable<T>({
   caption,
@@ -33,15 +55,16 @@ export function DataTable<T>({
   emptyMessage = "Nessun elemento.",
   cardActions,
 }: DataTableProps<T>) {
+  const isDesktop = useIsDesktop();
+
   if (rows.length === 0) {
     return <p className="py-6 text-center text-sm text-ink-muted">{emptyMessage}</p>;
   }
 
-  const cardColumns = columns.filter((column) => !column.hideOnCard);
-
-  return (
-    <>
-      <ul className="space-y-3 md:hidden">
+  if (!isDesktop) {
+    const cardColumns = columns.filter((column) => !column.hideOnCard);
+    return (
+      <ul className="space-y-3">
         {rows.map((row) => (
           <li
             key={rowKey(row)}
@@ -65,45 +88,47 @@ export function DataTable<T>({
           </li>
         ))}
       </ul>
+    );
+  }
 
-      <div className="hidden md:block">
-        <table className="w-full border-collapse text-left text-sm">
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr className="border-b border-line">
+  return (
+    <div>
+      <table className="w-full border-collapse text-left text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-line">
+            {columns.map((column) => (
+              <th
+                key={column.key}
+                scope="col"
+                className={cn(
+                  "px-3 py-2.5 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-ink-faint",
+                  column.className,
+                )}
+              >
+                {column.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={rowKey(row)}
+              className="border-b border-line/70 transition-colors last:border-0 hover:bg-surface-muted/40"
+            >
               {columns.map((column) => (
-                <th
+                <td
                   key={column.key}
-                  scope="col"
-                  className={cn(
-                    "px-3 py-2.5 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-ink-faint",
-                    column.className,
-                  )}
+                  className={cn("px-3 py-3 align-top text-ink", column.className)}
                 >
-                  {column.header}
-                </th>
+                  {column.render(row)}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr
-                key={rowKey(row)}
-                className="border-b border-line/70 transition-colors last:border-0 hover:bg-surface-muted/40"
-              >
-                {columns.map((column) => (
-                  <td
-                    key={column.key}
-                    className={cn("px-3 py-3 align-top text-ink", column.className)}
-                  >
-                    {column.render(row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

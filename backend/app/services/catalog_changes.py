@@ -111,7 +111,7 @@ def list_catalog_changes(
         moment.astimezone(ROME).date(), time.min, tzinfo=ROME
     ).astimezone(UTC)
     events = _events_in_window(db, cutoff=min(cutoff, rome_today_start))
-    counters = _counters(events, moment=moment, cutoff=cutoff)
+    counters = _counters(_deduplicate(events), moment=moment, cutoff=cutoff)
     filtered = [
         event
         for event in events
@@ -194,23 +194,22 @@ def _counters(
     moment: datetime,
     cutoff: datetime,
 ) -> CatalogChangeCounters:
-    deduplicated = _deduplicate(events)
     today = moment.astimezone(ROME).date()
     added_today = sum(
         1
-        for event in deduplicated
+        for event in events
         if event.direction == "ADDED" and event.detected_at_rome.date() == today
     )
     removed_today = sum(
         1
-        for event in deduplicated
+        for event in events
         if event.direction == "REMOVED" and event.detected_at_rome.date() == today
     )
     added_window = sum(
-        1 for event in deduplicated if event.direction == "ADDED" and event.detected_at >= cutoff
+        1 for event in events if event.direction == "ADDED" and event.detected_at >= cutoff
     )
     removed_window = sum(
-        1 for event in deduplicated if event.direction == "REMOVED" and event.detected_at >= cutoff
+        1 for event in events if event.direction == "REMOVED" and event.detected_at >= cutoff
     )
     return CatalogChangeCounters(
         added_today=added_today,

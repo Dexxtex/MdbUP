@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.connectors.base import (
@@ -43,9 +43,7 @@ from app.domain.enums import (
 from app.domain.errors import ConflictError, NotFoundError, SourceUnavailableError
 from app.domain.monetization import primary_offer_type
 from app.repositories import audit
-from app.repositories import availability as availability_repo
 from app.repositories import collections as collections_repo
-from app.repositories import media as media_repo
 from app.repositories import providers as providers_repo
 from app.repositories import snapshots as snapshots_repo
 from app.services import normalization
@@ -925,20 +923,80 @@ def _finalize(
     seen_media: set[uuid.UUID] = set()
     preferred_types = [str(value).upper() for value in (collection.offer_types or [])]
     rows: list[tuple[NormalizedItem, uuid.UUID | None, ResolutionStatus, str | None]] = []
-    for item in deduplicated.items:
+
+    # Prefetch all existing identities in one query instead of resolving each
+    # item with its own SELECT/flush (N+1 on collections with many titles).
+    items = list(deduplicated.items)
+    media_types = {str(item.media_type) for item in items}
+    tmdb_ids = {item.tmdb_id for item in items if item.tmdb_id is not None}
+    imdb_ids = {item.imdb_id for item in items if item.imdb_id}
+    by_tmdb: dict[tuple[str, int], Media] = {}
+    by_imdb: dict[tuple[str, str], Media] = {}
+    if media_types and (tmdb_ids or imdb_ids):
+        conditions = []
+        if tmdb_ids:
+            conditions.append(Media.tmdb_id.in_(tmdb_ids))
+        if imdb_ids:
+            conditions.append(Media.imdb_id.in_(imdb_ids))
+        existing_media = db.scalars(
+            select(Media).where(Media.media_type.in_(media_types), or_(*conditions))
+        ).all()
+        for existing_media_row in existing_media:
+            if existing_media_row.tmdb_id is not None:
+                by_tmdb[(existing_media_row.media_type, existing_media_row.tmdb_id)] = (
+                    existing_media_row
+                )
+            if existing_media_row.imdb_id:
+                by_imdb[(existing_media_row.media_type, existing_media_row.imdb_id)] = (
+                    existing_media_row
+                )
+
+    availability_requests: dict[tuple[uuid.UUID, str], dict[str, Any]] = {}
+    for item in items:
         status = normalization.resolution_status(item)
-        media = None
+        media: Media | None = None
         resolution_error: str | None = None
         if status is ResolutionStatus.RESOLVED:
-            media = media_repo.resolve_media(
-                db,
-                media_type=item.media_type,
-                tmdb_id=item.tmdb_id,
-                imdb_id=item.imdb_id,
-                title=item.title,
-                year=item.year,
-                metadata={"source": connector.key},
-            )
+            media_type = str(item.media_type)
+            if item.tmdb_id is not None:
+                media = by_tmdb.get((media_type, item.tmdb_id))
+            if media is None and item.imdb_id:
+                media = by_imdb.get((media_type, item.imdb_id))
+            if media is None:
+                media = Media(
+                    id=uuid.uuid4(),
+                    media_type=media_type,
+                    tmdb_id=item.tmdb_id,
+                    imdb_id=item.imdb_id,
+                    title=item.title[:512] or "Senza titolo",
+                    release_year=item.year,
+                    metadata_json={"source": connector.key},
+                    resolution_status=ResolutionStatus.RESOLVED.value,
+                )
+                db.add(media)
+                if item.tmdb_id is not None:
+                    by_tmdb[(media_type, item.tmdb_id)] = media
+                if item.imdb_id:
+                    by_imdb[(media_type, item.imdb_id)] = media
+            else:
+                if (
+                    item.tmdb_id is not None
+                    and media.tmdb_id is None
+                    and (media_type, item.tmdb_id) not in by_tmdb
+                ):
+                    media.tmdb_id = item.tmdb_id
+                    by_tmdb[(media_type, item.tmdb_id)] = media
+                if (
+                    item.imdb_id
+                    and media.imdb_id is None
+                    and (media_type, item.imdb_id) not in by_imdb
+                ):
+                    media.imdb_id = item.imdb_id
+                    by_imdb[(media_type, item.imdb_id)] = media
+                if not media.title and item.title:
+                    media.title = item.title[:512]
+                if media.release_year is None and item.year is not None:
+                    media.release_year = item.year
             if media is None:
                 status = ResolutionStatus.UNRESOLVED
                 resolution_error = "external_id_missing"
@@ -954,18 +1012,9 @@ def _finalize(
                 # inside a mixed collection must not be filed as flatrate.
                 offer_type = primary_offer_type(item.offer_types, preferred_types)
                 if offer_type is not None:
-                    availability_repo.upsert_observed(
-                        db,
-                        media_id=media.id,
-                        provider_id=collection.provider_id,
-                        country_code=collection.country_code,
-                        offer_type=offer_type,
-                        source_id=collection.source_id,
-                        first_seen_at=snapshot.started_at,
-                        metadata={
-                            "source": connector.key,
-                            "collection_id": str(collection.id),
-                        },
+                    availability_requests.setdefault(
+                        (media.id, offer_type),
+                        {"media_id": media.id, "offer_type": offer_type},
                     )
             # Two different identity keys can resolve to the same media row
             # (tmdb vs imdb); the snapshot allows one row per media.
@@ -977,6 +1026,54 @@ def _finalize(
         else:
             unresolved_count += 1
         rows.append((item, media.id if media is not None else None, status, resolution_error))
+
+    # Flush new media (and their ids) once before inserting availability rows.
+    db.flush()
+    if availability_requests and collection.provider_id is not None:
+        requested_media_ids = list({key[0] for key in availability_requests})
+        existing_availability = db.scalars(
+            select(Availability).where(
+                Availability.media_id.in_(requested_media_ids),
+                Availability.provider_id == collection.provider_id,
+                Availability.country_code == collection.country_code,
+                Availability.source_id == collection.source_id,
+                Availability.presentation_type.is_(None),
+                Availability.channel.is_(None),
+                Availability.plan.is_(None),
+            )
+        ).all()
+        existing_by_key = {(row.media_id, row.offer_type): row for row in existing_availability}
+        first_seen = ensure_utc(snapshot.started_at)
+        moment = utcnow()
+        metadata = {"source": connector.key, "collection_id": str(collection.id)}
+        for request_media_id, request_offer_type in availability_requests:
+            existing = existing_by_key.get((request_media_id, request_offer_type))
+            if existing is None:
+                db.add(
+                    Availability(
+                        media_id=request_media_id,
+                        provider_id=collection.provider_id,
+                        country_code=collection.country_code,
+                        offer_type=request_offer_type,
+                        source_id=collection.source_id,
+                        first_seen_at=first_seen,
+                        last_seen_at=moment,
+                        last_checked_at=moment,
+                        is_active=True,
+                        metadata_json=metadata,
+                    )
+                )
+                continue
+            if first_seen < ensure_utc(existing.first_seen_at):
+                existing.first_seen_at = first_seen
+            if moment > ensure_utc(existing.last_seen_at):
+                existing.last_seen_at = moment
+            existing.last_checked_at = moment
+            existing.is_active = True
+            merged = dict(existing.metadata_json or {})
+            merged.update(metadata)
+            existing.metadata_json = merged
+    db.flush()
     items_count = len(rows)
     duplicate_count = deduplicated.duplicates + media_duplicates
     snapshot_status, quality = _classify(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import func, select
@@ -43,6 +44,13 @@ def list_collections(
     if is_active is not None:
         stmt = stmt.where(Collection.is_active.is_(is_active))
     return list(db.scalars(stmt.order_by(Collection.name)).all())
+
+
+def list_collections_by_ids(db: Session, collection_ids: Iterable[uuid.UUID]) -> list[Collection]:
+    ids = list(dict.fromkeys(collection_ids))
+    if not ids:
+        return []
+    return list(db.scalars(select(Collection).where(Collection.id.in_(ids))).all())
 
 
 def count_by_provider(

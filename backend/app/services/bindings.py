@@ -112,11 +112,64 @@ def compute_next_run_at(
 
 
 def binding_view(db: Session, binding: SyncBinding) -> BindingView:
+    collection = collections_service.get_collection(db, binding.collection_id)
+    target = targets_repo.get_target(db, binding.target_id)
+    return _binding_view_from(binding, collection, target)
+
+
+def list_bindings(
+    db: Session,
+    *,
+    collection_id: uuid.UUID | None = None,
+    target_id: uuid.UUID | None = None,
+    enabled: bool | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[BindingView]:
+    rows = bindings_repo.list_bindings(
+        db,
+        collection_id=collection_id,
+        target_id=target_id,
+        enabled=enabled,
+        limit=limit,
+        offset=offset,
+    )
+    if not rows:
+        return []
+    collections = collections_service.list_collection_summaries_by_ids(
+        db, {row.collection_id for row in rows}
+    )
+    targets = targets_repo.list_targets_by_ids(db, {row.target_id for row in rows})
+    return [
+        _binding_view_from(
+            binding,
+            collections[binding.collection_id],
+            targets.get(binding.target_id),
+        )
+        for binding in rows
+    ]
+
+
+def count_bindings(
+    db: Session,
+    *,
+    collection_id: uuid.UUID | None = None,
+    target_id: uuid.UUID | None = None,
+    enabled: bool | None = None,
+) -> int:
+    return bindings_repo.count_bindings(
+        db, collection_id=collection_id, target_id=target_id, enabled=enabled
+    )
+
+
+def _binding_view_from(
+    binding: SyncBinding,
+    collection: CollectionSummary,
+    target: MdblistTarget | None,
+) -> BindingView:
     schedule, schedule_time = cron_to_schedule(
         binding.schedule_cron, binding.schedule_interval_hours
     )
-    collection = collections_service.get_collection(db, binding.collection_id)
-    target = targets_repo.get_target(db, binding.target_id)
     return BindingView(
         id=binding.id,
         collection_id=binding.collection_id,
@@ -155,21 +208,6 @@ def binding_view(db: Session, binding: SyncBinding) -> BindingView:
         next_run_at=binding.next_run_at,
         last_run_id=binding.last_run_id,
     )
-
-
-def list_bindings(
-    db: Session,
-    *,
-    collection_id: uuid.UUID | None = None,
-    target_id: uuid.UUID | None = None,
-    enabled: bool | None = None,
-) -> list[BindingView]:
-    return [
-        binding_view(db, binding)
-        for binding in bindings_repo.list_bindings(
-            db, collection_id=collection_id, target_id=target_id, enabled=enabled
-        )
-    ]
 
 
 def get_binding(db: Session, binding_id: uuid.UUID) -> BindingView:

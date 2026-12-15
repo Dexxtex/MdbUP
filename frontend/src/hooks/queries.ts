@@ -58,6 +58,19 @@ export function isActiveRun(status: RunStatus | undefined): boolean {
   return status != null && ACTIVE_RUN_STATUSES.has(status);
 }
 
+// AWAITING_APPROVAL non cambia senza un'azione utente: non ha senso pollarla ogni 2 s.
+const POLLING_RUN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>([
+  "PENDING",
+  "PREFLIGHT",
+  "PLANNING",
+  "APPLYING",
+  "VERIFYING",
+]);
+
+export function isPollingRun(status: RunStatus | undefined): boolean {
+  return status != null && POLLING_RUN_STATUSES.has(status);
+}
+
 export function useSession() {
   return useQuery({
     queryKey: queryKeys.session,
@@ -68,11 +81,12 @@ export function useSession() {
   });
 }
 
-export function useDashboard() {
+export function useDashboard(options: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: ({ signal }) => apiFetch<DashboardResponse>("/dashboard", { signal }),
-    refetchInterval: 30_000,
+    // La shell monta questo hook su ogni route: il polling resta opt-in sulla Dashboard.
+    refetchInterval: options.poll ? 30_000 : false,
     refetchIntervalInBackground: false,
   });
 }
@@ -271,7 +285,10 @@ export function useTargets(mediaType?: string) {
   });
 }
 
-export function useBindings(filters: BindingFilters = {}) {
+export function useBindings(
+  filters: BindingFilters = {},
+  options: { enabled?: boolean } = {},
+) {
   const collectionId = filters.collectionId ?? "";
   const targetId = filters.targetId ?? "";
   const enabled = filters.enabled;
@@ -283,6 +300,7 @@ export function useBindings(filters: BindingFilters = {}) {
   const hasFilters = Object.keys(filterKey).length > 0;
   return useQuery({
     queryKey: hasFilters ? queryKeys.bindingsList(filterKey) : queryKeys.bindings,
+    enabled: options.enabled ?? true,
     queryFn: async ({ signal }) => {
       const all: Binding[] = [];
       let page = 1;
@@ -351,7 +369,7 @@ export function useRun(runId: string | undefined) {
     queryFn: ({ signal }) => apiFetch<Run>(`/runs/${runId}`, { signal }),
     enabled: Boolean(runId),
     refetchInterval: (query) =>
-      isActiveRun(query.state.data?.status) ? 2_000 : false,
+      isPollingRun(query.state.data?.status) ? 2_000 : false,
     refetchIntervalInBackground: false,
     // Specifica fase 1 §2.4: il refresh al focus è attivo solo per i
     // run in corso, così tornando sul tab lo stato non resta indietro fino al tick.

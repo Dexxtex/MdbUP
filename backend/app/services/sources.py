@@ -69,7 +69,33 @@ class HealthcheckResult:
 
 
 def list_sources(db: Session, settings: Settings | None = None) -> list[SourceSummary]:
-    return [_summary(db, source, settings) for source in sources_repo.list_sources(db)]
+    sources = sources_repo.list_sources(db)
+    credential_keys = {
+        (credential.scope, credential.source_id, credential.key)
+        for credential in credentials_repo.list_credentials(db)
+    }
+    return [_summary(db, source, settings, credential_keys=credential_keys) for source in sources]
+
+
+def bulk_effective_status(
+    db: Session, sources: list[Source]
+) -> dict[uuid.UUID, tuple[str, str | None]]:
+    """Reconcile every source status with one credentials query instead of N."""
+    credential_keys = {
+        (credential.scope, credential.source_id, credential.key)
+        for credential in credentials_repo.list_credentials(db)
+    }
+    result: dict[uuid.UUID, tuple[str, str | None]] = {}
+    for source in sources:
+        credential_key = _credential_key(source)
+        result[source.id] = _effective_status(
+            source,
+            requires_credentials=credential_key is not None,
+            credential_configured=credential_key in credential_keys
+            if credential_key is not None
+            else False,
+        )
+    return result
 
 
 def healthcheck_source(
@@ -131,11 +157,21 @@ def healthcheck_source(
     )
 
 
-def _summary(db: Session, source: Source, settings: Settings | None = None) -> SourceSummary:
-    credential_configured = _credential_configured(db, source)
+def _summary(
+    db: Session,
+    source: Source,
+    settings: Settings | None = None,
+    *,
+    credential_keys: set[tuple[str, uuid.UUID | None, str]] | None = None,
+) -> SourceSummary:
+    credential_key = _credential_key(source)
+    if credential_keys is not None:
+        credential_configured = credential_key in credential_keys if credential_key else False
+    else:
+        credential_configured = _credential_configured(db, source)
     status, status_message = _effective_status(
         source,
-        requires_credentials=registry.required_credential_kind(source.key) is not None,
+        requires_credentials=credential_key is not None,
         credential_configured=credential_configured,
     )
     return SourceSummary(
@@ -168,10 +204,11 @@ def _justwatch_block(
     counts = collections_repo.count_by_provider_for_source(db, source.id, country_code="IT")
     mappings: list[dict[str, object]] = []
     offer_types: set[str] = set()
+    providers_by_id = {provider.id: provider for provider in providers_repo.list_providers(db)}
     for mapping in providers_repo.list_mappings(db, source_id=source.id, country_code="IT"):
         if not mapping.is_verified:
             continue
-        provider = providers_repo.get_provider(db, mapping.provider_id)
+        provider = providers_by_id.get(mapping.provider_id)
         if provider is None:
             continue
         metadata = mapping.metadata_json or {}
@@ -206,14 +243,20 @@ def _justwatch_block(
     }
 
 
-def _credential_configured(db: Session, source: Source) -> bool:
+def _credential_key(source: Source) -> tuple[str, uuid.UUID | None, str] | None:
     kind = registry.required_credential_kind(source.key)
     if kind is None:
-        return False
+        return None
     spec = CREDENTIAL_SPECS[kind]
-    row = credentials_repo.get_credential(
-        db, scope=spec.scope.value, source_id=source.id, key=spec.key
-    )
+    return (spec.scope.value, source.id, spec.key)
+
+
+def _credential_configured(db: Session, source: Source) -> bool:
+    credential_key = _credential_key(source)
+    if credential_key is None:
+        return False
+    scope, source_id, key = credential_key
+    row = credentials_repo.get_credential(db, scope=scope, source_id=source_id, key=key)
     return row is not None
 
 
