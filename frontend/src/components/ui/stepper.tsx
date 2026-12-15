@@ -19,7 +19,7 @@ export function Stepper({ steps, current }: StepperProps) {
               aria-current={isCurrent ? "step" : undefined}
               className={cn(
                 "flex min-h-9 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium",
-                isCurrent && "border-accent bg-accent-soft text-accent",
+                isCurrent && "border-accent bg-accent-soft text-accent-on-soft",
                 isDone && "border-success/40 bg-success-soft text-success",
                 !isCurrent && !isDone && "border-line bg-surface text-ink-muted",
               )}

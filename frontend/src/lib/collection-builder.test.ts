@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCollectionPayload,
+  builderInputFromForm,
   builderProvenanceLabel,
+  formStateFromCollection,
   hasTmdbMapping,
   providerCoveredMedia,
   resolveDefaultSource,
   type CollectionBuilderInput,
 } from "./collection-builder";
-import type { Provider } from "../api/types";
+import type { Collection, Provider } from "../api/types";
 
 function input(overrides: Partial<CollectionBuilderInput> = {}): CollectionBuilderInput {
   return {
@@ -37,11 +39,114 @@ function input(overrides: Partial<CollectionBuilderInput> = {}): CollectionBuild
   };
 }
 
+function collection(overrides: Partial<Collection> = {}): Collection {
+  return {
+    id: "col-1",
+    slug: "netflix-it-movie",
+    name: "Netflix IT — Film",
+    provider_id: "provider-1",
+    provider_slug: "netflix",
+    provider_name: "Netflix",
+    source_id: "source-1",
+    source_key: "tmdb",
+    country_code: "IT",
+    media_type: "MOVIE",
+    kind: "CATALOG",
+    origin: "AGGREGATOR",
+    date_basis: "UNKNOWN",
+    description: null,
+    filters: {},
+    quality_flags: {},
+    provider_names: ["Netflix"],
+    is_local_filter: false,
+    is_multi_provider: false,
+    offer_types: ["FLATRATE"],
+    sort_mode: "popularity.desc",
+    is_active: true,
+    ...overrides,
+  };
+}
+
 describe("fonte predefinita del builder", () => {
   it("usa JustWatch come fallback e rispetta TMDb", () => {
     expect(resolveDefaultSource(undefined)).toBe("justwatch");
     expect(resolveDefaultSource("unknown")).toBe("justwatch");
     expect(resolveDefaultSource("tmdb")).toBe("tmdb");
+  });
+});
+
+describe("formStateFromCollection", () => {
+  it("mappa i filtri persistiti nello stato del form", () => {
+    const state = formStateFromCollection(
+      collection({
+        kind: "CUSTOM_FILTER",
+        offer_types: ["RENT"],
+        filters: {
+          with_genres: "28,12,",
+          exclude_genres: "27",
+          min_vote_average: 7.5,
+          min_vote_count: 100,
+          year_from: 2000,
+          year_to: 2025,
+          original_language: "it",
+          sort_by: "vote_count.desc",
+          window_days: 30,
+          source_collection_ids: ["a", "b"],
+          combine_mode: "INTERSECTION",
+          genres: ["act"],
+        },
+      }),
+    );
+    expect(state.sourceKey).toBe("tmdb");
+    expect(state.monetization).toBe("RENT");
+    expect(state.genreIds).toEqual([28, 12]);
+    expect(state.excludeGenreIds).toEqual([27]);
+    expect(state.sourceCollectionIds).toEqual(["a", "b"]);
+    expect(state.jwGenres).toEqual(["act"]);
+    expect(state.combineMode).toBe("INTERSECTION");
+    expect(state.minVoteAverage).toBe("7.5");
+    expect(state.localSortBy).toBe("vote_count.desc");
+    expect(state.windowDays).toBe("30");
+    expect(state.slug).toBe("netflix-it-movie");
+  });
+
+  it("ricostruisce lo stesso payload dalla forma idratata", () => {
+    const saved = collection({
+      kind: "CUSTOM_FILTER",
+      filters: { with_genres: "28,12,", min_vote_average: 7.5 },
+    });
+    const payload = buildCollectionPayload(
+      builderInputFromForm(formStateFromCollection(saved)),
+    );
+    expect(payload.kind).toBe("CUSTOM_FILTER");
+    expect(payload.genre_ids).toEqual([28, 12]);
+    expect(payload.min_vote_average).toBe(7.5);
+  });
+
+  it("riconosce tutte le fonti e i default quando i campi mancano", () => {
+    for (const [sourceKey, expected] of [
+      ["justwatch", "justwatch"],
+      ["combined", "combined"],
+      ["static", "static"],
+      ["tmdb", "tmdb"],
+    ] as const) {
+      expect(formStateFromCollection(collection({ source_key: sourceKey })).sourceKey).toBe(
+        expected,
+      );
+    }
+    const sparse = formStateFromCollection(
+      collection({
+        provider_id: null,
+        description: null,
+        offer_types: [],
+        filters: undefined as never,
+      }),
+    );
+    expect(sparse.providerId).toBe("");
+    expect(sparse.description).toBe("");
+    expect(sparse.monetization).toBe("FLATRATE");
+    expect(sparse.minVoteAverage).toBe("");
+    expect(sparse.windowDays).toBe("14");
   });
 });
 
@@ -83,6 +188,18 @@ describe("buildCollectionPayload", () => {
     expect(payload.genres).toBeUndefined();
     expect(payload.window_days).toBeUndefined();
     expect(payload.source_collection_id).toBeUndefined();
+  });
+
+  it("scarta i numeri non validi invece di inviarli", () => {
+    const payload = buildCollectionPayload(
+      input({
+        kind: "CUSTOM_FILTER",
+        minVoteAverage: "abc",
+        windowDays: "n/d",
+      }),
+    );
+    expect(payload.min_vote_average).toBeUndefined();
+    expect(payload.window_days).toBeUndefined();
   });
 
   it("costruisce il payload di una collezione statica senza provider né filtri", () => {
@@ -147,6 +264,7 @@ describe("buildCollectionPayload", () => {
         slug: "combinata-netflix",
       }),
     );
+    expect(buildCollectionPayload(input({ sourceKey: "combined" })).combine_mode).toBe("UNION");
     expect(payload.source_key).toBe("combined");
     expect(payload.kind).toBe("CUSTOM_FILTER");
     expect(payload.combine_mode).toBe("INTERSECTION");

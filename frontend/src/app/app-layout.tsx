@@ -38,10 +38,11 @@ import { useCountry } from "./country-context";
 import { cn } from "../lib/cn";
 import { withCountry } from "../lib/country-url";
 import { countryName } from "../lib/countries";
-import { healthStateFromValue } from "../lib/health";
+import { formatDateTime } from "../lib/format";
+import { deriveHealth } from "../lib/health";
 
 const SIDEBAR_STORAGE_KEY = "mdbup-sidebar-collapsed";
-const APP_VERSION_FALLBACK = "0.2.0";
+const APP_VERSION_FALLBACK = "—";
 
 interface NavItem {
   to: string;
@@ -114,21 +115,14 @@ const navigation: NavItem[] = [
   },
 ];
 
-/** Titolo della sezione mostrato nella topbar (breadcrumb CONTROL PLANE / …). */
-function currentSection(pathname: string): string {
-  if (pathname.startsWith("/app/bindings")) return "Collezioni & Binding";
-  if (pathname.startsWith("/app/collections")) return "Collezioni & Binding";
-  const match = navigation.find(
-    (item) =>
-      item.to !== "/app" &&
-      (item.match ?? [item.to]).some((prefix) => pathname.startsWith(prefix)),
-  );
-  return match?.label ?? "Dashboard";
-}
-
 function isNavItemActive(item: NavItem, pathname: string): boolean {
   if (item.end) return pathname === item.to;
   return (item.match ?? [item.to]).some((prefix) => pathname.startsWith(prefix));
+}
+
+/** Titolo della sezione mostrato nella topbar (breadcrumb CONTROL PLANE / …). */
+function currentSection(pathname: string): string {
+  return navigation.find((item) => isNavItemActive(item, pathname))?.label ?? "Dashboard";
 }
 
 function readCollapsed(): boolean {
@@ -196,7 +190,7 @@ function NavItems({
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 collapsed && "justify-center px-0",
                 active
-                  ? "bg-accent-soft text-accent shadow-[inset_2px_0_0_0_rgb(59_130_246)]"
+                  ? "bg-accent-soft text-accent-on-soft shadow-[inset_2px_0_0_0_rgb(59_130_246)]"
                   : "text-ink-muted hover:bg-surface-muted hover:text-ink",
               )}
             >
@@ -210,20 +204,10 @@ function NavItems({
   );
 }
 
-/** "Oggi, 14:05" per il footer; fallback "—" senza timestamp. */
+/** Timestamp del footer nel fuso dell'app (Europe/Rome), come il resto della UI. */
 function lastUpdateLabel(timestamp: number | undefined): string {
   if (!timestamp) return "—";
-  const date = new Date(timestamp);
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  const time = new Intl.DateTimeFormat("it-IT", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-  return sameDay ? `Oggi, ${time}` : `${date.toLocaleDateString("it-IT")}, ${time}`;
+  return formatDateTime(new Date(timestamp).toISOString());
 }
 
 function StatusDot({ state }: { state: "ok" | "degraded" | "error" | "unknown" }) {
@@ -254,6 +238,7 @@ export function AppLayout() {
   const mainRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstDrawerLinkRef = useRef<HTMLAnchorElement>(null);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -287,6 +272,23 @@ export function AppLayout() {
       if (event.key === "Escape") {
         setMobileOpen(false);
         menuButtonRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const container = mobileDrawerRef.current;
+      if (!container) return;
+      const focusables = container.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -313,13 +315,17 @@ export function AppLayout() {
     typeof systemStatus.data?.version === "string" && systemStatus.data.version
       ? systemStatus.data.version
       : APP_VERSION_FALLBACK;
-  const mdblistSource = (sources.data ?? []).find((source) => source.key === "mdblist");
-  const mdblistState =
-    healthStateFromValue(systemStatus.data?.health?.mdblist) !== "unknown"
-      ? healthStateFromValue(systemStatus.data?.health?.mdblist)
-      : mdblistSource
-        ? healthStateFromValue(mdblistSource.status)
-        : "unknown";
+  const healthItems = deriveHealth({
+    apiState: session.isSuccess ? "ok" : session.isError ? "error" : "unknown",
+    status: systemStatus.data ?? null,
+    sources: dashboard.data?.sources,
+    sourceRows: (sources.data ?? []).map((source) => ({
+      key: source.key,
+      status: source.status,
+      status_message: source.status_message,
+    })),
+  });
+  const mdblistState = healthItems.find((item) => item.key === "mdblist")?.state ?? "unknown";
   const mdblistLabel =
     mdblistState === "ok"
       ? "MDBList v2 OK"
@@ -373,7 +379,7 @@ export function AppLayout() {
               type="button"
               onClick={toggleCollapsed}
               aria-pressed={collapsed}
-              aria-label={collapsed ? "Espandi la barra laterale" : "Comprimi la barra laterale"}
+              aria-label="Comprimi o espandi la barra laterale"
               title={collapsed ? "Espandi" : "Comprimi"}
               className={cn(
                 "flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-xs font-medium text-ink-muted hover:bg-surface-muted hover:text-ink",
@@ -381,7 +387,9 @@ export function AppLayout() {
               )}
             >
               {collapsed ? <IconChevronRight /> : <IconChevronLeft />}
-              <span className={cn(collapsed && "sr-only")}>Comprimi</span>
+              <span className={cn(collapsed && "sr-only")}>
+                {collapsed ? "Espandi" : "Comprimi"}
+              </span>
             </button>
           </div>
         </aside>
@@ -395,7 +403,10 @@ export function AppLayout() {
               onClick={() => setMobileOpen(false)}
             />
             <aside
+              ref={mobileDrawerRef}
               id="app-nav-drawer"
+              role="dialog"
+              aria-modal="true"
               aria-label="Navigazione principale"
               className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-line bg-sidebar shadow-pop"
             >
@@ -490,7 +501,11 @@ export function AppLayout() {
               >
                 <IconActivity />
                 <span>{pendingApprovals}</span>
-                <span className="hidden xl:inline">da approvare</span>
+                <span className="hidden xl:inline" aria-hidden="true">
+                  {" "}
+                  da approvare
+                </span>
+                <span className="sr-only"> run da approvare</span>
               </NavLink>
 
               <ThemeToggle />
@@ -520,7 +535,7 @@ export function AppLayout() {
             className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
           >
             <div aria-live="polite" className="sr-only">
-              {location.pathname}
+              {section}
             </div>
             <Outlet />
           </main>
@@ -546,7 +561,7 @@ export function AppLayout() {
               </span>
               <span aria-hidden="true">·</span>
               <span>Ultimo aggiornamento: {lastUpdateLabel(lastUpdate)}</span>
-              <span className="ml-auto hidden text-[0.62rem] text-ink-faint/80 xl:inline">
+              <span className="ml-auto hidden text-[0.62rem] text-ink-faint xl:inline">
                 This product uses the TMDB API but is not endorsed or certified by TMDB.
               </span>
             </div>

@@ -415,7 +415,7 @@ export default function CollectionDetailPage() {
                 </dd>
               </div>
               <div className="rounded-lg border border-danger/30 bg-danger-soft/40 px-2.5 py-2">
-                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-danger/90">
+                <dt className="text-[0.62rem] font-medium uppercase tracking-[0.1em] text-danger">
                   Da rimuovere
                 </dt>
                 <dd

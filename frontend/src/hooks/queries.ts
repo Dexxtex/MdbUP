@@ -1,6 +1,11 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { apiFetch, isApiError, pageItems } from "../api/client";
-import { queryKeys, type CollectionFilters, type RunFilters } from "../api/query-keys";
+import {
+  queryKeys,
+  type BindingFilters,
+  type CollectionFilters,
+  type RunFilters,
+} from "../api/query-keys";
 import { settingsFromItems } from "../api/settings";
 import { catalogChangesQuery, type CatalogChangeFilters } from "../lib/catalog-changes";
 import type {
@@ -239,7 +244,7 @@ export function useSnapshotItems(
 ) {
   const needle = search.trim();
   return useQuery({
-    queryKey: queryKeys.snapshotItems(snapshotId ?? "", needle),
+    queryKey: queryKeys.snapshotItems(snapshotId ?? "", needle, pageSize),
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         page: "1",
@@ -266,12 +271,37 @@ export function useTargets(mediaType?: string) {
   });
 }
 
-export function useBindings() {
+export function useBindings(filters: BindingFilters = {}) {
+  const collectionId = filters.collectionId ?? "";
+  const targetId = filters.targetId ?? "";
+  const enabled = filters.enabled;
+  const filterKey: BindingFilters = {
+    ...(collectionId ? { collectionId } : {}),
+    ...(targetId ? { targetId } : {}),
+    ...(enabled !== undefined ? { enabled } : {}),
+  };
+  const hasFilters = Object.keys(filterKey).length > 0;
   return useQuery({
-    queryKey: queryKeys.bindings,
+    queryKey: hasFilters ? queryKeys.bindingsList(filterKey) : queryKeys.bindings,
     queryFn: async ({ signal }) => {
-      const payload = await apiFetch<BindingList>("/bindings", { signal });
-      return pageItems<Binding>(payload);
+      const all: Binding[] = [];
+      let page = 1;
+      for (;;) {
+        const params = new URLSearchParams({
+          page: String(page),
+          page_size: "100",
+        });
+        if (collectionId) params.set("collection_id", collectionId);
+        if (targetId) params.set("target_id", targetId);
+        if (enabled !== undefined) params.set("enabled", String(enabled));
+        const payload = await apiFetch<BindingList>(`/bindings?${params.toString()}`, { signal });
+        const items = pageItems<Binding>(payload);
+        all.push(...items);
+        if (!payload.has_more || items.length === 0 || all.length >= payload.total) break;
+        page += 1;
+        if (page > 100) break;
+      }
+      return all;
     },
   });
 }

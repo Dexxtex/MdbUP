@@ -12,7 +12,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       type="button"
       data-testid="theme-toggle"
       aria-pressed={isDark}
-      aria-label={label}
+      aria-label="Tema scuro"
       title={label}
       onClick={toggleTheme}
       className={cn(

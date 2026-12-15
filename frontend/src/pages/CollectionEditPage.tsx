@@ -20,7 +20,6 @@ import type {
   CombineMode,
   MediaType,
   OfferType,
-  Preview,
   SnapshotItem,
 } from "../api/types";
 import { useCountry } from "../app/country-context";
@@ -33,11 +32,22 @@ import {
 } from "../lib/collections";
 import {
   buildCollectionPayload,
+  builderInputFromForm,
   builderProvenanceLabel,
+  formStateFromCollection,
   hasTmdbMapping,
   providerCoveredMedia,
   resolveDefaultSource,
+  type CollectionBuilderFormState,
 } from "../lib/collection-builder";
+import {
+  previewEntries,
+  previewListTruncated,
+  previewStateLabel,
+  previewStateTone,
+  snapshotKeyByLabel,
+  type PreviewEntry,
+} from "../lib/preview-plan";
 import {
   JUSTWATCH_KINDS,
   hasJustWatchMapping,
@@ -145,44 +155,6 @@ const SORT_OPTIONS = [
 
 function isFullCatalog(collection: Collection): boolean {
   return collection.kind === "CATALOG" && !collection.filters?.with_genres;
-}
-
-/* ------------------------------------------------------------------ */
-/* Etichette delle chiavi del piano (`MOVIE:tmdb:603`)                 */
-/* ------------------------------------------------------------------ */
-
-interface PreviewEntry {
-  label: string;
-  media: string;
-  idType: string;
-  value: string;
-}
-
-function parsePreviewLabel(label: string): PreviewEntry {
-  const [mediaType = "", idType = "", ...rest] = label.split(":");
-  const value = rest.join(":");
-  return {
-    label,
-    media: mediaType === "SHOW" ? "Serie" : mediaType === "MOVIE" ? "Film" : mediaType,
-    idType:
-      idType === "tmdb" ? "TMDb" : idType === "imdb" ? "IMDb" : idType === "tvdb" ? "TVDB" : idType,
-    value,
-  };
-}
-
-function previewListItems(preview: Preview | undefined, key: string): string[] {
-  const lists = preview?.lists as Record<string, unknown> | undefined;
-  const value = lists?.[key];
-  if (!Array.isArray(value)) return [];
-  return value.filter((entry): entry is string => typeof entry === "string");
-}
-
-function snapshotKeyByLabel(item: SnapshotItem): string[] {
-  const keys: string[] = [];
-  if (item.tmdb_id != null) keys.push(`${item.media_type ?? "MOVIE"}:tmdb:${item.tmdb_id}`);
-  if (item.imdb_id) keys.push(`${item.media_type ?? "MOVIE"}:imdb:${item.imdb_id}`);
-  if (item.tvdb_id != null) keys.push(`${item.media_type ?? "SHOW"}:tvdb:${item.tvdb_id}`);
-  return keys;
 }
 
 /* ------------------------------------------------------------------ */
@@ -298,7 +270,7 @@ export default function CollectionEditPage() {
   const settings = useSettings();
   const create = useCreateCollection();
   const update = useUpdateCollection(collectionId ?? "");
-  const bindings = useBindings();
+  const bindings = useBindings(collectionId ? { collectionId } : undefined);
   const createPreview = useCreatePreview();
   const startRun = useStartRun();
   const navigate = useNavigate();
@@ -376,47 +348,31 @@ export default function CollectionEditPage() {
   useEffect(() => {
     const data = collection.data;
     if (!data) return;
-    setSourceKey(
-      data.source_key === "justwatch" ? "justwatch" : data.source_key === "combined" ? "combined" : "tmdb",
-    );
-    if (data.source_key === "static") setSourceKey("static");
+    const form = formStateFromCollection(data);
+    setSourceKey(form.sourceKey);
     setSourceTouched(true);
-    setProviderId(data.provider_id ?? "");
-    setMediaType(data.media_type);
-    setKind(data.kind);
-    setName(data.name);
-    setSlug(data.slug);
-    setDescription(data.description ?? "");
-    setMonetization((data.offer_types[0] as OfferType | undefined) ?? "FLATRATE");
-    setGenreIds(
-      String(data.filters?.with_genres ?? "")
-        .split(",")
-        .map((value) => Number(value))
-        .filter((value) => Number.isFinite(value) && value > 0),
-    );
-    setSourceCollectionId(String(data.filters?.source_collection_id ?? ""));
-    setSourceCollectionIds(
-      Array.isArray(data.filters?.source_collection_ids)
-        ? data.filters.source_collection_ids.map(String)
-        : [],
-    );
-    setCombineMode(data.filters?.combine_mode === "INTERSECTION" ? "INTERSECTION" : "UNION");
-    setSharedSnapshotId(String(data.filters?.shared_snapshot_collection_id ?? ""));
-    setExcludeGenreIds(
-      String(data.filters?.exclude_genres ?? "")
-        .split(",")
-        .map((value) => Number(value))
-        .filter((value) => Number.isFinite(value) && value > 0),
-    );
-    setMinVoteAverage(String(data.filters?.min_vote_average ?? ""));
-    setMinVoteCount(String(data.filters?.min_vote_count ?? ""));
-    setYearFrom(String(data.filters?.year_from ?? ""));
-    setYearTo(String(data.filters?.year_to ?? ""));
-    setJwGenres(Array.isArray(data.filters?.genres) ? data.filters.genres.map(String) : []);
-    setOriginalLanguage(String(data.filters?.original_language ?? ""));
-    setLocalSortBy(String(data.filters?.sort_by ?? "vote_average.desc"));
-    setWindowDays(String(data.filters?.window_days ?? 14));
-    setIsActive(data.is_active);
+    setProviderId(form.providerId);
+    setMediaType(form.mediaType);
+    setKind(form.kind);
+    setCombineMode(form.combineMode);
+    setName(form.name);
+    setSlug(form.slug);
+    setDescription(form.description);
+    setMonetization(form.monetization);
+    setGenreIds(form.genreIds);
+    setSourceCollectionId(form.sourceCollectionId);
+    setSourceCollectionIds(form.sourceCollectionIds);
+    setSharedSnapshotId(form.sharedSnapshotId);
+    setExcludeGenreIds(form.excludeGenreIds);
+    setMinVoteAverage(form.minVoteAverage);
+    setMinVoteCount(form.minVoteCount);
+    setYearFrom(form.yearFrom);
+    setYearTo(form.yearTo);
+    setJwGenres(form.jwGenres);
+    setOriginalLanguage(form.originalLanguage);
+    setLocalSortBy(form.localSortBy);
+    setWindowDays(form.windowDays);
+    setIsActive(form.isActive);
   }, [collection.data]);
 
   const tmdbProviders = useMemo(
@@ -474,6 +430,43 @@ export default function CollectionEditPage() {
   const snapshotAvailable = Boolean(
     collection.data?.last_valid_snapshot ?? collection.data?.latest_snapshot?.is_valid,
   );
+
+  const currentForm: CollectionBuilderFormState = {
+    sourceKey,
+    providerId,
+    mediaType,
+    kind,
+    combineMode,
+    name,
+    slug,
+    description,
+    monetization,
+    genreIds,
+    sourceCollectionId,
+    sourceCollectionIds,
+    sharedSnapshotId,
+    excludeGenreIds,
+    minVoteAverage,
+    minVoteCount,
+    yearFrom,
+    yearTo,
+    jwGenres,
+    originalLanguage,
+    localSortBy,
+    windowDays,
+    isActive,
+  };
+  const currentInput = builderInputFromForm(currentForm);
+  const savedForm = useMemo(
+    () => (collection.data ? formStateFromCollection(collection.data) : null),
+    [collection.data],
+  );
+  const savedInput = savedForm ? builderInputFromForm(savedForm) : null;
+  const formDirty =
+    isEdit &&
+    savedInput !== null &&
+    JSON.stringify(buildCollectionPayload(currentInput)) !==
+      JSON.stringify(buildCollectionPayload(savedInput));
 
   // Valutazione live: in modifica si calcola un piano source-only (o il diff del
   // binding) appena la collezione e lo snapshot sono disponibili. In creazione
@@ -577,31 +570,7 @@ export default function CollectionEditPage() {
       setFormError("La finestra deve essere tra 1 e 90 giorni.");
       return;
     }
-    const base = buildCollectionPayload({
-      sourceKey,
-      combineMode,
-      providerId,
-      mediaType,
-      kind,
-      name,
-      slug,
-      description,
-      offerType: monetization,
-      genreIds,
-      genres: jwGenres,
-      sourceCollectionId,
-      sourceCollectionIds,
-      sharedSnapshotId,
-      excludeGenreIds,
-      minVoteAverage,
-      minVoteCount,
-      yearFrom,
-      yearTo,
-      originalLanguage,
-      localSortBy,
-      windowDays,
-      isActive,
-    });
+    const base = buildCollectionPayload(currentInput);
     if (isEdit) {
       update.mutate(base, { onSuccess: () => navigate(`/app/collections/${collectionId}`) });
     } else if (sourceKey === "static") {
@@ -621,10 +590,16 @@ export default function CollectionEditPage() {
 
   /* ----------------------------- valutazione live ----------------------------- */
 
-  const previewCounts = preview.data?.counts ?? null;
   const previewState = createPreview.isPending || (previewId && preview.isPending)
     ? "loading"
     : preview.data?.state ?? null;
+  const previewRunning = preview.data?.state === "RUNNING";
+  const previewLoading = previewState === "loading" || previewRunning;
+  const previewReady = preview.data?.state === "READY";
+  const previewBlocked = preview.data?.state === "BLOCKED";
+  const previewFailed = preview.data?.state === "FAILED";
+  const previewHasPlan = previewReady || previewBlocked;
+  const previewCounts = previewHasPlan ? preview.data?.counts ?? null : null;
   const liveCount = previewCounts
     ? matchingBinding
       ? previewCounts.to_add + previewCounts.unchanged
@@ -636,34 +611,79 @@ export default function CollectionEditPage() {
       ? "Nessuno snapshot valido: acquisisci la collezione per la valutazione live."
       : createPreview.isError
         ? "Valutazione non disponibile: controlla il messaggio qui sotto."
-        : previewId && !preview.data
-          ? "Calcolo della valutazione live in corso…"
-          : preview.data
-            ? "Valutazione calcolata sull'ultimo snapshot valido."
-            : "La valutazione parte automaticamente quando lo snapshot è disponibile.";
+        : previewFailed
+          ? "Valutazione fallita: la fonte remota non ha risposto correttamente."
+          : previewLoading
+            ? "Calcolo della valutazione live in corso…"
+            : formDirty
+              ? "Modifiche non salvate: la valutazione e il diff si riferiscono alla versione salvata."
+              : preview.data
+                ? "Valutazione calcolata sull'ultimo snapshot valido."
+                : "La valutazione parte automaticamente quando lo snapshot è disponibile.";
 
-  const liveEntries = preview.data
-    ? [
-        ...previewListItems(preview.data, "to_add").map((label) => ({
-          direction: "add" as const,
-          entry: parsePreviewLabel(label),
-        })),
-        ...previewListItems(preview.data, "to_remove").map((label) => ({
-          direction: "remove" as const,
-          entry: parsePreviewLabel(label),
-        })),
-      ]
-    : [];
-
+  const liveEntries = previewHasPlan ? previewEntries(preview.data) : [];
+  const evaluationStatus = previewFailed
+    ? { text: "VALUTAZIONE FALLITA", tone: "danger" as const }
+    : previewBlocked
+      ? { text: "PIANO BLOCCATO", tone: "warning" as const }
+      : formDirty
+        ? { text: "DA SALVARE", tone: "warning" as const }
+        : previewReady
+          ? { text: "LIVE VALUTATA", tone: "success" as const }
+          : previewLoading
+            ? { text: "IN VALUTAZIONE", tone: "warning" as const }
+            : { text: "NON VALUTATA", tone: "neutral" as const };
+  const evaluationEyebrow = previewFailed
+    ? "Valutazione non disponibile"
+    : formDirty
+      ? "Modifiche non salvate"
+      : "Valutazione live";
+  const evaluationPanelTone =
+    evaluationStatus.tone === "success"
+      ? "border-success/40 bg-success-soft/30 ring-emerald"
+      : evaluationStatus.tone === "warning"
+        ? "border-warning/40 bg-warning-soft/30 ring-amber"
+        : evaluationStatus.tone === "danger"
+          ? "border-danger/40 bg-danger-soft/30"
+          : "border-line bg-surface-inset";
+  const evaluationNumberTone =
+    evaluationStatus.tone === "success"
+      ? "text-success"
+      : evaluationStatus.tone === "warning"
+        ? "text-warning"
+        : evaluationStatus.tone === "danger"
+          ? "text-danger"
+          : "text-ink-muted";
   const bindingTone =
     matchingBinding && !matchingBinding.enabled
       ? { label: "In pausa", tone: "neutral" as const }
-      : (previewCounts?.to_add ?? 0) + (previewCounts?.to_remove ?? 0) > 0
-        ? { label: "Modifiche locali in sospeso", tone: "warning" as const }
-        : { label: "Sincronizzato", tone: "success" as const };
+      : previewFailed
+        ? { label: "Valutazione fallita", tone: "danger" as const }
+        : formDirty
+          ? { label: "Modifiche da salvare", tone: "warning" as const }
+          : previewBlocked
+            ? { label: "Piano bloccato", tone: "warning" as const }
+            : !preview.data
+              ? { label: "Non valutato", tone: "neutral" as const }
+              : (previewCounts?.to_add ?? 0) + (previewCounts?.to_remove ?? 0) > 0
+                ? { label: "Modifiche locali in sospeso", tone: "warning" as const }
+                : { label: "Sincronizzato", tone: "success" as const };
+  const applyGuard = !matchingBinding?.enabled
+    ? "Binding in pausa: abilitalo dopo un dry-run riuscito."
+    : formDirty
+      ? "Salva le modifiche prima di sincronizzare: il piano usa la versione salvata."
+      : previewFailed
+        ? "Anteprima fallita: correggi la fonte remota o riprova."
+        : null;
 
   const runBinding = async (dryRun: boolean) => {
     if (!matchingBinding) return;
+    if (!dryRun) {
+      const confirmed = window.confirm(
+        "Sincronizzare il piano sulla lista MDBList? Le modifiche verranno applicate alla lista remota.",
+      );
+      if (!confirmed) return;
+    }
     try {
       const result = await startRun.mutateAsync({ bindingId: matchingBinding.id, dryRun });
       navigate(`/app/runs/${result.run_id}`);
@@ -677,7 +697,7 @@ export default function CollectionEditPage() {
       <PageHeader
         eyebrow={isEdit ? "Collezioni dinamiche" : "Nuova regola"}
         title={isEdit ? name || "Regola di generazione dinamica" : "Nuova collezione dinamica"}
-        description="Regola, valutazione live e target MDBList nello stesso workspace: l'anteprima del diff si aggiorna con la regola."
+        description="Regola, valutazione e target MDBList nello stesso workspace: l'anteprima del diff usa l'ultima versione salvata della regola."
         actions={
           <>
             <Link
@@ -767,7 +787,7 @@ export default function CollectionEditPage() {
                         }}
                         className={`flex min-h-14 items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                           selected
-                            ? "border-accent/60 bg-accent-soft text-accent ring-1 ring-accent/40"
+                            ? "border-accent/60 bg-accent-soft text-accent-on-soft ring-1 ring-accent/40"
                             : "border-line bg-surface-inset text-ink hover:border-line-strong"
                         }`}
                       >
@@ -1006,7 +1026,7 @@ export default function CollectionEditPage() {
                             onChange={(event) => setMinVoteAverage(event.target.value)}
                             className="max-w-24"
                           />
-                          <span className="rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums text-accent">
+                          <span className="rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums text-accent-on-soft">
                             {minVoteAverage || "—"} / 10
                           </span>
                           <Input
@@ -1391,24 +1411,21 @@ export default function CollectionEditPage() {
                 <SectionLabel as="h3" className="mb-3">
                   Valutazione Live
                 </SectionLabel>
-                <div className="relative overflow-hidden rounded-xl border border-success/40 bg-success-soft/30 p-4 ring-emerald">
+                <div className={`relative overflow-hidden rounded-xl border p-4 ${evaluationPanelTone}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[0.7rem] font-medium uppercase tracking-[0.12em] text-success/90">
-                        Risultati valutati in tempo reale
+                    <div role="status" aria-live="polite" aria-atomic="true">
+                      <p className="text-[0.7rem] font-medium uppercase tracking-[0.12em] text-ink-muted">
+                        {evaluationEyebrow}
                       </p>
                       <div className="mt-2 flex flex-wrap items-baseline gap-2">
                         <span
                           data-testid="live-eval-count"
-                          className="text-[2rem] font-semibold leading-none tabular-nums text-success"
+                          className={`text-[2rem] font-semibold leading-none tabular-nums ${evaluationNumberTone}`}
                         >
-                          +{formatNumber(liveCount ?? 0)}
+                          {liveCount != null ? formatNumber(liveCount) : "—"}
                         </span>
                         <span className="text-sm font-medium text-ink">titoli corrispondenti</span>
-                        <EvaluationStatus
-                          text={preview.data ? "LIVE EVALUATED" : previewState === "loading" ? "EVALUATING" : "NON VALUTATA"}
-                          tone={preview.data ? "success" : previewState === "loading" ? "warning" : "neutral"}
-                        />
+                        <EvaluationStatus text={evaluationStatus.text} tone={evaluationStatus.tone} />
                       </div>
                       <p className="mt-2 max-w-md text-xs text-ink-muted">{evaluationMessage}</p>
                     </div>
@@ -1417,7 +1434,7 @@ export default function CollectionEditPage() {
                         variant="secondary"
                         size="sm"
                         data-testid="live-preview-results"
-                        disabled={!preview.data}
+                        disabled={!previewHasPlan}
                         onClick={() => setPreviewDrawerOpen(true)}
                       >
                         Anteprima Risultati
@@ -1428,6 +1445,12 @@ export default function CollectionEditPage() {
                           variant="ghost"
                           size="sm"
                           busy={createPreview.isPending}
+                          disabled={formDirty}
+                          title={
+                            formDirty
+                              ? "Salva le modifiche per rivalutare la regola."
+                              : "Ricalcola la valutazione dell'ultima versione salvata."
+                          }
                           onClick={() => {
                             startedFor.current = null;
                             runEvaluation();
@@ -1453,6 +1476,13 @@ export default function CollectionEditPage() {
                       <InlineNotice tone="warning">
                         Il piano è bloccato: {preview.data.blocked?.reason ?? "soglia superata"}.
                         Serve una revisione manuale prima della sync.
+                      </InlineNotice>
+                    </div>
+                  ) : null}
+                  {previewFailed ? (
+                    <div className="mt-3">
+                      <InlineNotice tone="warning">
+                        Anteprima fallita: la fonte remota non ha risposto correttamente.
                       </InlineNotice>
                     </div>
                   ) : null}
@@ -1537,7 +1567,7 @@ export default function CollectionEditPage() {
                         <StatusPill label={bindingTone.label} tone={bindingTone.tone} />
                       </p>
                     </div>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent-soft text-accent">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent-soft text-accent-on-soft">
                       <IconLayers />
                     </span>
                   </div>
@@ -1570,12 +1600,8 @@ export default function CollectionEditPage() {
                   <Button
                     size="sm"
                     busy={startRun.isPending}
-                    disabled={!matchingBinding.enabled}
-                    title={
-                      matchingBinding.enabled
-                        ? undefined
-                        : "Il binding è in pausa: abilitalo dopo un dry-run riuscito."
-                    }
+                    disabled={!matchingBinding.enabled || Boolean(applyGuard)}
+                    title={applyGuard ?? "Forza una sincronizzazione reale sulla lista MDBList."}
                     onClick={() => void runBinding(false)}
                   >
                     Forza Sincronizzazione Now
@@ -1626,14 +1652,20 @@ export default function CollectionEditPage() {
               </div>
               {preview.data ? (
                 <StatusPill
-                  label={preview.data.state}
-                  tone={preview.data.state === "READY" ? "success" : preview.data.state === "BLOCKED" ? "warning" : "info"}
+                  label={previewStateLabel(preview.data.state)}
+                  tone={previewStateTone(preview.data.state)}
                   code={preview.data.state}
                 />
               ) : null}
             </div>
 
-            {previewCounts ? (
+            {previewFailed ? (
+              <div className="rounded-lg border border-dashed border-line-strong bg-surface-inset px-3 py-4">
+                <InlineNotice tone="warning">
+                  Anteprima fallita: la fonte remota non ha risposto correttamente.
+                </InlineNotice>
+              </div>
+            ) : previewCounts ? (
               <>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-success/30 bg-success-soft/40 px-2.5 py-2">
@@ -1648,7 +1680,7 @@ export default function CollectionEditPage() {
                     <p data-testid="workspace-diff-to-remove" className="text-xl font-semibold leading-none tabular-nums text-danger">
                       −{formatNumber(previewCounts.to_remove)}
                     </p>
-                    <p className="mt-1 text-[0.62rem] font-medium uppercase tracking-wide text-danger/90">
+                    <p className="mt-1 text-[0.62rem] font-medium uppercase tracking-wide text-danger">
                       Da rimuovere
                     </p>
                   </div>
@@ -1668,7 +1700,11 @@ export default function CollectionEditPage() {
                   </p>
                   {liveEntries.length === 0 ? (
                     <p className="rounded-lg border border-line bg-surface-inset px-3 py-2 text-xs text-ink-muted">
-                      Nessun cambiamento: la lista è allineata alla regola.
+                      {previewReady
+                        ? "Nessun cambiamento: la lista è allineata alla regola."
+                        : previewBlocked
+                          ? "Piano bloccato: serve una revisione manuale prima della sync."
+                          : "Nessun titolo nel piano corrente."}
                     </p>
                   ) : (
                     <ul className="max-h-56 space-y-1 overflow-y-auto pr-1" data-testid="workspace-diff-list">
@@ -1694,7 +1730,7 @@ export default function CollectionEditPage() {
                   ? "Crea la collezione e collega un binding per calcolare il diff."
                   : !snapshotAvailable
                     ? "Serve uno snapshot valido: acquisiscilo dalla pagina della collezione."
-                    : previewState === "loading"
+                    : previewLoading
                       ? "Calcolo del piano in corso…"
                       : "Il diff verrà calcolato appena il binding è disponibile."}
               </div>
@@ -1706,7 +1742,12 @@ export default function CollectionEditPage() {
                   variant="secondary"
                   size="sm"
                   data-testid="workspace-full-dry-run"
-                  disabled={!matchingBinding || !snapshotAvailable}
+                  disabled={!matchingBinding || !snapshotAvailable || formDirty}
+                  title={
+                    formDirty
+                      ? "Salva le modifiche prima di eseguire il dry-run: il run usa la versione salvata."
+                      : undefined
+                  }
                   busy={startRun.isPending}
                   onClick={() => void runBinding(true)}
                 >
@@ -1726,12 +1767,8 @@ export default function CollectionEditPage() {
                     size="sm"
                     className="sm:ml-auto"
                     data-testid="workspace-apply-sync"
-                    disabled={!matchingBinding.enabled}
-                    title={
-                      matchingBinding.enabled
-                        ? "Applica il piano e sincronizza la lista MDBList."
-                        : "Binding in pausa: abilitalo dopo un dry-run riuscito."
-                    }
+                    disabled={!matchingBinding.enabled || Boolean(applyGuard)}
+                    title={applyGuard ?? "Applica il piano e sincronizza la lista MDBList."}
                     busy={startRun.isPending}
                     onClick={() => void runBinding(false)}
                   >
@@ -1743,11 +1780,6 @@ export default function CollectionEditPage() {
                 Le notifiche seguono i canali configurati in Impostazioni → Notifiche. Il
                 checkbox è informativo finché non esiste un canale.
               </p>
-              {!matchingBinding && isEdit ? (
-                <Button className="mt-3 w-full" data-testid="workspace-create-binding" onClick={() => navigate("/app/bindings/new")}>
-                  Crea binding MDBList
-                </Button>
-              ) : null}
               {startRun.isError && matchingBinding ? (
                 <div className="mt-3">
                   <ErrorState error={startRun.error} />
@@ -1982,17 +2014,23 @@ export default function CollectionEditPage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
             <StatusPill
-              label={`${formatNumber(liveEntries.filter((item) => item.direction === "add").length)} aggiunte`}
+              label={`${formatNumber(preview.data?.counts?.to_add ?? 0)} aggiunte`}
               tone="success"
             />
             <StatusPill
-              label={`${formatNumber(liveEntries.filter((item) => item.direction === "remove").length)} rimozioni`}
+              label={`${formatNumber(preview.data?.counts?.to_remove ?? 0)} rimozioni`}
               tone="danger"
             />
             {preview.data?.snapshot_id ? (
               <span className="font-mono text-[0.66rem] text-ink-faint">
                 snapshot {preview.data.snapshot_id.slice(0, 8)}
               </span>
+            ) : null}
+            {previewListTruncated(preview.data, "to_add") ||
+            previewListTruncated(preview.data, "to_remove") ? (
+              <p className="w-full text-[0.68rem] text-ink-faint">
+                Elenco limitato ai primi 500 titoli per direzione; i conteggi sono completi.
+              </p>
             ) : null}
           </div>
           {snapshotLookup.isPending ? (

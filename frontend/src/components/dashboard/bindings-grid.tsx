@@ -14,11 +14,13 @@ import { Timestamp } from "../ui/time";
 export function BindingsGrid({
   bindings,
   runs,
+  pendingBindingId,
   onOpenDiff,
   onSyncNow,
 }: {
   bindings: readonly Binding[];
   runs: readonly Run[];
+  pendingBindingId?: string;
   onOpenDiff: (binding: Binding) => void;
   onSyncNow?: (binding: Binding) => void;
 }) {
@@ -146,11 +148,14 @@ export function BindingsGrid({
                   <Button
                     size="sm"
                     data-testid={`dashboard-sync-${binding.id}`}
-                    disabled={!binding.enabled}
+                    busy={pendingBindingId === binding.id}
+                    disabled={!binding.enabled || pendingBindingId !== undefined}
                     title={
-                      binding.enabled
-                        ? "Avvia un dry-run per questo binding"
-                        : "Binding in pausa"
+                      !binding.enabled
+                        ? "Binding in pausa"
+                        : pendingBindingId !== undefined && pendingBindingId !== binding.id
+                          ? "Attendi la fine del dry-run in corso"
+                          : "Avvia un dry-run per questo binding"
                     }
                     onClick={() => onSyncNow(binding)}
                   >

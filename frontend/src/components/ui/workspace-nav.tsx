@@ -39,7 +39,7 @@ export function WorkspaceNav({ className }: { className?: string }) {
             cn(
               "group flex min-h-10 flex-1 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors sm:flex-none",
               isActive
-                ? "border border-accent/30 bg-accent-soft text-accent"
+                ? "border border-accent/30 bg-accent-soft text-accent-on-soft"
                 : "border border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink",
             )
           }

@@ -318,7 +318,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Collezioni dinamiche attive"
-            value={formatNumber(counters.collections)}
+            value={formatNumber(counters.active_collections)}
             hint={`${formatNumber(counters.media)} titoli in catalogo · ${formatNumber(
               counters.providers,
             )} provider`}
@@ -374,6 +374,7 @@ export default function DashboardPage() {
           <BindingsGrid
             bindings={bindingList}
             runs={runList}
+            pendingBindingId={startRun.isPending ? startRun.variables?.bindingId : undefined}
             onOpenDiff={(binding) => setDiffBinding(binding)}
             onSyncNow={onSyncNow}
           />

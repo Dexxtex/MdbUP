@@ -22,6 +22,7 @@ const config: Config = {
         line: {
           DEFAULT: "rgb(var(--line) / <alpha-value>)",
           strong: "rgb(var(--line-strong) / <alpha-value>)",
+          control: "rgb(var(--line-control) / <alpha-value>)",
         },
         ink: {
           DEFAULT: "rgb(var(--ink) / <alpha-value>)",
@@ -33,6 +34,7 @@ const config: Config = {
           DEFAULT: "rgb(var(--accent) / <alpha-value>)",
           strong: "rgb(var(--accent-strong) / <alpha-value>)",
           soft: "rgb(var(--accent-soft) / <alpha-value>)",
+          "on-soft": "rgb(var(--accent-on-soft) / <alpha-value>)",
           contrast: "rgb(var(--accent-contrast) / <alpha-value>)",
         },
         success: {
@@ -46,6 +48,7 @@ const config: Config = {
         danger: {
           DEFAULT: "rgb(var(--danger) / <alpha-value>)",
           soft: "rgb(var(--danger-soft) / <alpha-value>)",
+          strong: "rgb(var(--danger-strong) / <alpha-value>)",
         },
         info: {
           DEFAULT: "rgb(var(--info) / <alpha-value>)",

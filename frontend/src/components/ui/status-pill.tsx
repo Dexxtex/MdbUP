@@ -24,7 +24,7 @@ import { IconAlert, IconCheck, IconClock, IconDot, IconX } from "./icons";
 
 const toneStyles: Record<Tone, string> = {
   neutral: "border-line bg-surface-muted/70 text-ink-muted",
-  info: "border-accent/40 bg-accent-soft text-accent",
+  info: "border-accent/40 bg-accent-soft text-accent-on-soft",
   success: "border-success/40 bg-success-soft text-success",
   warning: "border-warning/40 bg-warning-soft text-warning",
   danger: "border-danger/40 bg-danger-soft text-danger",

@@ -14,6 +14,12 @@ export interface RunFilters {
   mediaType?: string;
 }
 
+export interface BindingFilters {
+  collectionId?: string;
+  targetId?: string;
+  enabled?: boolean;
+}
+
 export interface CatalogChangeFilters {
   window: CatalogChangeWindow;
   providerId?: string;
@@ -37,8 +43,8 @@ export const queryKeys = {
   collectionSnapshots: (id: string) => ["collection", id, "snapshots"] as const,
   collectionEpisodeEvents: (id: string, limit: number) =>
     ["collection", id, "episode-events", limit] as const,
-  snapshotItems: (id: string, search: string) =>
-    ["snapshot", id, "items", search] as const,
+  snapshotItems: (id: string, search: string, pageSize: number) =>
+    ["snapshot", id, "items", search, pageSize] as const,
   catalogChanges: (filters: CatalogChangeFilters) =>
     ["catalog-changes", filters] as const,
   targets: (mediaType?: string) => ["targets", mediaType ?? "all"] as const,
@@ -49,6 +55,7 @@ export const queryKeys = {
     ["source-search", source, query, mediaType, page] as const,
   runs: (filters: RunFilters) => ["runs", filters] as const,
   bindings: ["bindings"] as const,
+  bindingsList: (filters: BindingFilters) => ["bindings", filters] as const,
   binding: (id: string) => ["binding", id] as const,
   preview: (id: string) => ["preview", id] as const,
   run: (id: string) => ["run", id] as const,

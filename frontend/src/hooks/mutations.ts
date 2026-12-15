@@ -152,26 +152,41 @@ export function useAcquireCollection(collectionId: string) {
   });
 }
 
+export interface AcquireProviderCollectionsResult {
+  results: AcquireOut[];
+  failed: { collectionId: string; message: string }[];
+}
+
 /**
  * Acquisisce in sequenza le collezioni collegate a un provider: è l'azione
- * "Sincronizza" della pagina Provider. Ogni richiesta è tracciata dal backend.
+ * "Sincronizza" della pagina Provider. Ogni richiesta è tracciata dal backend;
+ * un fallimento non interrompe le altre e non perde l'invalidazione delle già
+ * avviate (per questo si invalida in `onSettled`).
  */
 export function useAcquireProviderCollections() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (collectionIds: string[]): Promise<AcquireOut[]> => {
+    mutationFn: async (collectionIds: string[]): Promise<AcquireProviderCollectionsResult> => {
       const results: AcquireOut[] = [];
+      const failed: { collectionId: string; message: string }[] = [];
       for (const id of collectionIds) {
-        results.push(
-          await apiFetch<AcquireOut>(`/collections/${id}/acquire`, {
-            method: "POST",
-            body: {},
-          }),
-        );
+        try {
+          results.push(
+            await apiFetch<AcquireOut>(`/collections/${id}/acquire`, {
+              method: "POST",
+              body: {},
+            }),
+          );
+        } catch (error) {
+          failed.push({
+            collectionId: id,
+            message: error instanceof Error ? error.message : "Richiesta non riuscita",
+          });
+        }
       }
-      return results;
+      return { results, failed };
     },
-    onSuccess: (_results, collectionIds) => {
+    onSettled: (_data, _error, collectionIds) => {
       for (const id of collectionIds) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.collection(id) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.collectionSnapshots(id) });

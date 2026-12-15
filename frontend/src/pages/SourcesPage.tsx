@@ -285,7 +285,7 @@ export default function SourcesPage() {
                   <span className="rounded border border-line bg-surface-inset px-1.5 py-0.5">
                     {itemMediaType(item, tab) === "MOVIE" ? "Film" : "Serie"}
                   </span>
-                  <span className="rounded border border-accent/25 bg-accent-soft px-1.5 py-0.5 font-mono text-accent">
+                  <span className="rounded border border-accent/25 bg-accent-soft px-1.5 py-0.5 font-mono text-accent-on-soft">
                     {source === "tvdb"
                       ? `tvdb:${item.tvdb_id ?? "—"}`
                       : `tmdb:${item.tmdb_id ?? "—"}`}

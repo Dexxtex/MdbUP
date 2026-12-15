@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { useCollections, useSettings } from "../hooks/queries";
 import { useUpdateSettings } from "../hooks/mutations";
-import type { Collection } from "../api/types";
 import {
   ErrorState,
   EmptyState,
@@ -20,49 +19,16 @@ import { CollectionSourceBadge } from "../components/ui/badges";
 import { StatCard } from "../components/ui/stat-card";
 import { StatusPill } from "../components/ui/status-pill";
 import { useToast } from "../components/ui/toast";
-import { collectionKindLabel, collectionProviderName } from "../lib/collections";
+import {
+  collectionFilterSummary,
+  collectionKindLabel,
+  collectionProviderName,
+  collectionSourceLabel,
+  collectionSourceTone,
+} from "../lib/collections";
+import { resolveDefaultSource } from "../lib/collection-builder";
 import { formatNumber } from "../lib/format";
 import { IconFilter, IconLayers, IconRefresh } from "../components/ui/icons";
-
-function filterSummary(collection: Collection): string[] {
-  const filters = (collection.filters ?? {}) as Record<string, unknown>;
-  const parts: string[] = [];
-  const genres = String(filters.with_genres ?? "").trim();
-  if (genres) {
-    const count = genres.split(",").length;
-    parts.push(count === 1 ? "1 genere TMDb" : `${count} generi TMDb`);
-  }
-  if (Array.isArray(filters.genres) && filters.genres.length > 0) {
-    parts.push(
-      filters.genres.length === 1
-        ? "1 categoria JustWatch"
-        : `${filters.genres.length} categorie JustWatch`,
-    );
-  }
-  const exclude = String(filters.exclude_genres ?? "").trim();
-  if (exclude) {
-    const count = exclude.split(",").length;
-    parts.push(count === 1 ? "1 genere escluso" : `${count} generi esclusi`);
-  }
-  if (filters.min_vote_average != null) parts.push(`voto ≥ ${String(filters.min_vote_average)}`);
-  if (filters.min_vote_count != null) parts.push(`voti ≥ ${String(filters.min_vote_count)}`);
-  if (filters.year_from != null || filters.year_to != null) {
-    parts.push(`anni ${filters.year_from ?? "—"}–${filters.year_to ?? "—"}`);
-  }
-  if (filters.original_language) parts.push(`lingua ${String(filters.original_language)}`);
-  if (Array.isArray(filters.source_collection_ids) && filters.source_collection_ids.length > 0) {
-    parts.push(
-      filters.source_collection_ids.length === 1
-        ? "1 sorgente"
-        : `${filters.source_collection_ids.length} sorgenti`,
-    );
-  }
-  if (filters.combine_mode) {
-    parts.push(filters.combine_mode === "INTERSECTION" ? "intersezione" : "unione");
-  }
-  if (filters.window_days != null) parts.push(`finestra ${String(filters.window_days)}g`);
-  return parts;
-}
 
 export default function RulesPage() {
   const toast = useToast();
@@ -74,7 +40,7 @@ export default function RulesPage() {
   const dynamicCollections = (collections.data ?? []).filter(
     (collection) => collection.kind !== "STATIC",
   );
-  const defaultSource = data.default_source === "tmdb" ? "tmdb" : "justwatch";
+  const defaultSource = resolveDefaultSource(data.default_source);
 
   const save = (patch: Record<string, unknown>, message: string) => {
     updateSettings.mutate(patch, {
@@ -146,6 +112,7 @@ export default function RulesPage() {
                   <ToggleChip
                     testId="rules-default-justwatch"
                     pressed={defaultSource === "justwatch"}
+                    disabled={updateSettings.isPending}
                     onClick={() => save({ default_source: "justwatch" }, "Fonte predefinita: JustWatch")}
                   >
                     JustWatch
@@ -153,6 +120,7 @@ export default function RulesPage() {
                   <ToggleChip
                     testId="rules-default-tmdb"
                     pressed={defaultSource === "tmdb"}
+                    disabled={updateSettings.isPending}
                     onClick={() => save({ default_source: "tmdb" }, "Fonte predefinita: TMDb")}
                   >
                     TMDb
@@ -171,6 +139,7 @@ export default function RulesPage() {
                   checked={data.catalog_schedule_enabled === true}
                   label="Pianificazione acquisizioni catalogo"
                   testId="rules-catalog-schedule"
+                  disabled={updateSettings.isPending}
                   onChange={(next) =>
                     save(
                       { catalog_schedule_enabled: next },
@@ -192,6 +161,7 @@ export default function RulesPage() {
                   checked={data.notifications_summary_enabled === true}
                   label="Riepilogo giornaliero notifiche"
                   testId="rules-notifications-summary"
+                  disabled={updateSettings.isPending}
                   onChange={(next) =>
                     save(
                       { notifications_summary_enabled: next },
@@ -320,7 +290,7 @@ export default function RulesPage() {
         {collections.isSuccess && dynamicCollections.length > 0 ? (
           <ul className="divide-y divide-line/70">
             {dynamicCollections.map((collection) => {
-              const summary = filterSummary(collection);
+              const summary = collectionFilterSummary(collection);
               return (
                 <li
                   key={collection.id}
@@ -335,8 +305,8 @@ export default function RulesPage() {
                         {collection.name}
                       </Link>
                       <CollectionSourceBadge
-                        label={collection.source_label ?? collection.source_key ?? "Fonte"}
-                        tone={collection.source_key === "justwatch" ? "warning" : "info"}
+                        label={collectionSourceLabel(collection)}
+                        tone={collectionSourceTone(collection)}
                       />
                       <StatusPill
                         label={collection.media_type === "MOVIE" ? "Film" : "Serie"}

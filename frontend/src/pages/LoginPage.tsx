@@ -52,7 +52,7 @@ export default function LoginPage() {
               <IconLogoMark />
             </span>
             <span className="text-lg font-semibold tracking-tight">MdbUP</span>
-            <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[0.58rem] font-semibold tabular-nums text-accent">
+            <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[0.58rem] font-semibold tabular-nums text-accent-on-soft">
               v0.2
             </span>
           </div>

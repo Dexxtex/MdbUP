@@ -18,9 +18,9 @@ const buttonVariants: Record<ButtonVariant, string> = {
   success:
     "cta-sync border border-transparent shadow-[0_10px_30px_-16px_rgb(16_185_129/0.9)] disabled:cursor-not-allowed disabled:opacity-60",
   secondary:
-    "border border-line bg-surface-elevated text-ink hover:border-line-strong hover:bg-surface-muted disabled:text-ink-faint disabled:cursor-not-allowed",
+    "border border-line-control bg-surface-elevated text-ink hover:border-line-strong hover:bg-surface-muted disabled:text-ink-faint disabled:cursor-not-allowed",
   danger:
-    "border border-transparent bg-[#b91c1c] text-white hover:bg-[#991b1b] disabled:opacity-50 disabled:cursor-not-allowed",
+    "border border-transparent bg-danger-strong text-white hover:bg-danger-strong/90 disabled:opacity-50 disabled:cursor-not-allowed",
   ghost: "text-ink-muted hover:bg-surface-muted hover:text-ink",
 };
 
@@ -72,7 +72,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 );
 
 const controlClasses =
-  "min-h-10 w-full rounded-lg border border-line bg-surface-inset px-3 py-2 text-sm text-ink placeholder:text-ink-faint " +
+  "min-h-10 w-full rounded-lg border border-line-control bg-surface-inset px-3 py-2 text-sm text-ink placeholder:text-ink-faint " +
   "focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 " +
   "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-faint aria-[invalid=true]:border-danger";
 
@@ -112,7 +112,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
           id={id}
           type="checkbox"
           className={cn(
-            "mt-0.5 h-5 w-5 shrink-0 rounded border-line-strong bg-surface-inset",
+            "mt-0.5 h-5 w-5 shrink-0 rounded border-line-control bg-surface-inset",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-page",
             className,
           )}
@@ -269,7 +269,7 @@ export function ToggleChip({
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-page",
         "disabled:cursor-not-allowed disabled:opacity-50",
         pressed
-          ? "border-accent/60 bg-accent-soft text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246/0.25)]"
+          ? "border-accent/60 bg-accent-soft text-accent-on-soft shadow-[inset_0_0_0_1px_rgb(59_130_246/0.25)]"
           : "border-line bg-surface-inset text-ink-muted hover:border-line-strong hover:text-ink",
         className,
       )}
@@ -297,7 +297,7 @@ export function Chip({
     <span
       data-testid={testId}
       className={cn(
-        "inline-flex min-h-8 items-center gap-1.5 rounded-full border border-accent/50 bg-accent-soft px-3 text-xs font-medium text-accent",
+        "inline-flex min-h-8 items-center gap-1.5 rounded-full border border-accent/50 bg-accent-soft px-3 text-xs font-medium text-accent-on-soft",
         className,
       )}
     >
@@ -307,7 +307,7 @@ export function Chip({
           type="button"
           onClick={onRemove}
           aria-label={removeLabel ?? "Rimuovi"}
-          className="-mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-accent/80 hover:bg-accent/20 hover:text-accent"
+          className="-mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-accent-on-soft/80 hover:bg-accent/20 hover:text-accent-on-soft"
         >
           <IconX width={11} height={11} />
         </button>

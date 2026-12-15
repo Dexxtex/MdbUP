@@ -4,11 +4,13 @@ import {
   bindingCollectionName,
   bindingScheduleLabel,
   bindingThresholds,
+  collectionFilterSummary,
   collectionKindLabel,
   collectionProviderName,
   collectionSourceLabel,
   collectionSourceTone,
   isUpcomingCollection,
+  parseIdList,
 } from "./collections";
 
 function collection(overrides: Partial<Collection> = {}): Collection {
@@ -125,5 +127,69 @@ describe("etichette fonte e kind", () => {
     expect(collectionKindLabel("UPCOMING")).toBe("In arrivo");
     expect(isUpcomingCollection(collection({ kind: "UPCOMING" }))).toBe(true);
     expect(isUpcomingCollection(collection({ kind: "CATALOG" }))).toBe(false);
+  });
+});
+
+describe("parseIdList e riepilogo filtri", () => {
+  it("ignora voci vuote, nulle e non numeriche", () => {
+    expect(parseIdList("28, 12,")).toEqual([28, 12]);
+    expect(parseIdList("28,abc,0")).toEqual([28]);
+    expect(parseIdList([28, "12", null])).toEqual([28, 12]);
+    expect(parseIdList(undefined)).toEqual([]);
+  });
+
+  it("riepiloga i filtri con il parser condiviso", () => {
+    const col = collection({
+      filters: {
+        with_genres: "28,12,",
+        exclude_genres: "27,",
+        genres: ["act"],
+        min_vote_average: 7.5,
+        year_from: 2000,
+        source_collection_ids: ["a"],
+        combine_mode: "INTERSECTION",
+        window_days: 14,
+      },
+    });
+    expect(collectionFilterSummary(col)).toEqual([
+      "2 generi TMDb",
+      "1 categoria JustWatch",
+      "1 genere escluso",
+      "voto ≥ 7.5",
+      "anni 2000–—",
+      "1 sorgente",
+      "intersezione",
+      "finestra 14g",
+    ]);
+  });
+
+  it("copre singoli, multipli e i filtri senza vincoli", () => {
+    expect(collectionFilterSummary(collection())).toEqual([]);
+    expect(collectionFilterSummary(collection({ filters: undefined as never }))).toEqual([]);
+    expect(
+      collectionFilterSummary(
+        collection({
+          filters: {
+            with_genres: "28",
+            genres: ["act", "drm"],
+            exclude_genres: "27,18",
+            min_vote_count: 100,
+            year_to: 2025,
+            original_language: "it",
+            source_collection_ids: ["a", "b"],
+            combine_mode: "UNION",
+          },
+        }),
+      ),
+    ).toEqual([
+      "1 genere TMDb",
+      "2 categorie JustWatch",
+      "2 generi esclusi",
+      "voti ≥ 100",
+      "anni —–2025",
+      "lingua it",
+      "2 sorgenti",
+      "unione",
+    ]);
   });
 });

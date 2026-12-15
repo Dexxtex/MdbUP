@@ -165,7 +165,7 @@ function ProviderLogo({ provider }: { provider: Provider }) {
     );
   }
   return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent-soft text-sm font-semibold text-accent">
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent-soft text-sm font-semibold text-accent-on-soft">
       {provider.name.slice(0, 2).toUpperCase()}
     </span>
   );
@@ -180,6 +180,7 @@ function ProviderCard({
   onDeleteCollection,
   onSync,
   syncing,
+  syncLocked,
   deleting,
   deletingCollectionId,
 }: {
@@ -191,6 +192,7 @@ function ProviderCard({
   onDeleteCollection: (collection: Collection) => void;
   onSync: (provider: Provider) => void;
   syncing: boolean;
+  syncLocked: boolean;
   deleting: boolean;
   deletingCollectionId: string | null;
 }) {
@@ -363,11 +365,13 @@ function ProviderCard({
             variant="secondary"
             size="sm"
             busy={syncing}
-            disabled={!hasCollections}
+            disabled={!hasCollections || syncLocked}
             title={
-              hasCollections
-                ? `Acquisisci uno snapshot per le ${formatNumber(collections.length)} collezioni del provider`
-                : "Nessuna collezione locale da acquisire"
+              !hasCollections
+                ? "Nessuna collezione locale da acquisire"
+                : syncLocked && !syncing
+                  ? "Attendi la fine dell'acquisizione in corso"
+                  : `Acquisisci uno snapshot per le ${formatNumber(collections.length)} collezioni del provider`
             }
             data-testid={`provider-sync-${provider.slug}`}
             onClick={() => onSync(provider)}
@@ -957,15 +961,33 @@ export default function ProvidersPage() {
   };
 
   const handleSync = (provider: Provider) => {
+    if (syncCollections.isPending) return;
     const ids = collectionsForProvider(provider).map((collection) => collection.id);
     if (ids.length === 0) return;
     syncCollections.mutate(ids, {
-      onSuccess: () =>
+      onSuccess: ({ results, failed }) => {
+        if (failed.length === 0) {
+          toast.notify({
+            tone: "success",
+            title: `Acquisizione avviata: ${provider.name}`,
+            description: `${formatNumber(results.length)} collezioni · gli snapshot compariranno al termine`,
+          });
+          return;
+        }
+        if (results.length === 0) {
+          toast.notify({
+            tone: "error",
+            title: "Acquisizione non avviata",
+            description: failed[0]?.message,
+          });
+          return;
+        }
         toast.notify({
-          tone: "success",
-          title: `Acquisizione avviata: ${provider.name}`,
-          description: `${formatNumber(ids.length)} collezioni · gli snapshot compariranno al termine`,
-        }),
+          tone: "info",
+          title: `Acquisizione parziale: ${formatNumber(results.length)} di ${formatNumber(ids.length)} collezioni`,
+          description: `Non avviate: ${formatNumber(failed.length)}. ${failed[0]?.message ?? ""}`.trim(),
+        });
+      },
       onError: (error) =>
         toast.notify({
           tone: "error",
@@ -1138,6 +1160,9 @@ export default function ProvidersPage() {
       {providers.isSuccess ? (
         <>
           <StaleBanner updatedAt={providers.dataUpdatedAt} />
+          <div className="mb-3">
+            <SectionLabel as="h2">Provider configurati</SectionLabel>
+          </div>
           {filtered.length === 0 ? (
             <EmptyState
               title="Nessun provider disponibile"
@@ -1174,6 +1199,7 @@ export default function ProvidersPage() {
                       ),
                     )
                   }
+                  syncLocked={syncCollections.isPending}
                   deleting={deleteProvider.isPending && deleteProvider.variables === provider.id}
                   deletingCollectionId={
                     deleteCollection.isPending

@@ -63,7 +63,7 @@ export function Tabs({
               "inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               selected
-                ? "border border-accent/30 bg-accent-soft text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]"
+                ? "border border-accent/30 bg-accent-soft text-accent-on-soft shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]"
                 : "border border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink",
             )}
           >

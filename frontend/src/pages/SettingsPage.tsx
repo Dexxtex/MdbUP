@@ -811,7 +811,7 @@ export default function SettingsPage() {
             className={cn(
               "inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
               tab === item.id
-                ? "border border-accent/30 bg-accent-soft text-accent"
+                ? "border border-accent/30 bg-accent-soft text-accent-on-soft"
                 : "border border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink",
             )}
           >

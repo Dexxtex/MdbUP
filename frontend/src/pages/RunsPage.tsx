@@ -306,7 +306,7 @@ export default function RunsPage() {
                 </p>
               </div>
               <div className="rounded-lg border border-danger/30 bg-danger-soft/40 px-2.5 py-2">
-                <SectionLabel className="text-danger/90">Rimosse</SectionLabel>
+                <SectionLabel className="text-danger">Rimosse</SectionLabel>
                 <p className="mt-1 text-xl font-semibold tabular-nums text-danger">
                   −{formatNumber(shownRun.removed_count)}
                 </p>

@@ -1,4 +1,5 @@
-import type { CollectionCreatePayload, Provider } from "../api/types";
+import type { Collection, CollectionCreatePayload, Provider } from "../api/types";
+import { parseIdList } from "./collections";
 import { hasJustWatchMapping } from "./justwatch";
 import type {
   BuilderSource,
@@ -58,6 +59,104 @@ export function builderProvenanceLabel(
     return kind === "CHART" ? JUSTWATCH_CHART_SOURCE_LABEL : JUSTWATCH_SOURCE_LABEL;
   }
   return "TMDb";
+}
+
+/** Stato completo del form del builder: serve per l'idratazione e per il dirty check. */
+export interface CollectionBuilderFormState {
+  sourceKey: BuilderSource;
+  providerId: string;
+  mediaType: MediaType;
+  kind: CollectionKind;
+  combineMode: CombineMode;
+  name: string;
+  slug: string;
+  description: string;
+  monetization: OfferType;
+  genreIds: number[];
+  sourceCollectionId: string;
+  sourceCollectionIds: string[];
+  sharedSnapshotId: string;
+  excludeGenreIds: number[];
+  minVoteAverage: string;
+  minVoteCount: string;
+  yearFrom: string;
+  yearTo: string;
+  jwGenres: string[];
+  originalLanguage: string;
+  localSortBy: string;
+  windowDays: string;
+  isActive: boolean;
+}
+
+/** Mappa una collezione persistita nello stato del form (stesse regole dell'idratazione). */
+export function formStateFromCollection(collection: Collection): CollectionBuilderFormState {
+  const filters = collection.filters ?? {};
+  const sourceKey: BuilderSource =
+    collection.source_key === "justwatch"
+      ? "justwatch"
+      : collection.source_key === "combined"
+        ? "combined"
+        : collection.source_key === "static"
+          ? "static"
+          : "tmdb";
+  return {
+    sourceKey,
+    providerId: collection.provider_id ?? "",
+    mediaType: collection.media_type,
+    kind: collection.kind,
+    combineMode: filters.combine_mode === "INTERSECTION" ? "INTERSECTION" : "UNION",
+    name: collection.name,
+    slug: collection.slug,
+    description: collection.description ?? "",
+    monetization: (collection.offer_types[0] as OfferType | undefined) ?? "FLATRATE",
+    genreIds: parseIdList(filters.with_genres),
+    sourceCollectionId: String(filters.source_collection_id ?? ""),
+    sourceCollectionIds: Array.isArray(filters.source_collection_ids)
+      ? filters.source_collection_ids.map(String)
+      : [],
+    sharedSnapshotId: String(filters.shared_snapshot_collection_id ?? ""),
+    excludeGenreIds: parseIdList(filters.exclude_genres),
+    minVoteAverage: String(filters.min_vote_average ?? ""),
+    minVoteCount: String(filters.min_vote_count ?? ""),
+    yearFrom: String(filters.year_from ?? ""),
+    yearTo: String(filters.year_to ?? ""),
+    jwGenres: Array.isArray(filters.genres) ? filters.genres.map(String) : [],
+    originalLanguage: String(filters.original_language ?? ""),
+    localSortBy: String(filters.sort_by ?? "vote_average.desc"),
+    windowDays: String(filters.window_days ?? 14),
+    isActive: collection.is_active,
+  };
+}
+
+/** Converte lo stato del form nell'input di `buildCollectionPayload`. */
+export function builderInputFromForm(
+  form: CollectionBuilderFormState,
+): CollectionBuilderInput {
+  return {
+    sourceKey: form.sourceKey,
+    combineMode: form.combineMode,
+    providerId: form.providerId,
+    mediaType: form.mediaType,
+    kind: form.kind,
+    name: form.name,
+    slug: form.slug,
+    description: form.description,
+    offerType: form.monetization,
+    genreIds: form.genreIds,
+    genres: form.jwGenres,
+    sourceCollectionId: form.sourceCollectionId,
+    sourceCollectionIds: form.sourceCollectionIds,
+    sharedSnapshotId: form.sharedSnapshotId,
+    excludeGenreIds: form.excludeGenreIds,
+    minVoteAverage: form.minVoteAverage,
+    minVoteCount: form.minVoteCount,
+    yearFrom: form.yearFrom,
+    yearTo: form.yearTo,
+    originalLanguage: form.originalLanguage,
+    localSortBy: form.localSortBy,
+    windowDays: form.windowDays,
+    isActive: form.isActive,
+  };
 }
 
 export interface CollectionBuilderInput {

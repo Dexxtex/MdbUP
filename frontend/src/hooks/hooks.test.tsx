@@ -100,6 +100,56 @@ describe("query hooks", () => {
     });
     expect(result.current.fetchStatus).toBe("idle");
   });
+
+  it("useBindings filtra per collezione e scorre tutte le pagine", async () => {
+    apiMock.mockReset();
+    apiMock
+      .mockResolvedValueOnce({
+        items: [{ id: "b1" }],
+        total: 2,
+        page: 1,
+        page_size: 100,
+        has_more: true,
+      } as never)
+      .mockResolvedValueOnce({
+        items: [{ id: "b2" }],
+        total: 2,
+        page: 2,
+        page_size: 100,
+        has_more: false,
+      } as never);
+    const { result } = renderHook(() => queries.useBindings({ collectionId: "c1" }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data).toHaveLength(2));
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(apiMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("collection_id=c1"),
+      expect.anything(),
+    );
+    expect(apiMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("page=2"),
+      expect.anything(),
+    );
+  });
+
+  it("useBindings inoltra target e stato abilitato come filtri", async () => {
+    const { result } = renderHook(
+      () => queries.useBindings({ targetId: "t1", enabled: true }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isFetched).toBe(true));
+    expect(apiMock).toHaveBeenCalledWith(
+      expect.stringContaining("target_id=t1"),
+      expect.anything(),
+    );
+    expect(apiMock).toHaveBeenCalledWith(
+      expect.stringContaining("enabled=true"),
+      expect.anything(),
+    );
+  });
 });
 
 describe("mutation hooks", () => {
@@ -110,11 +160,6 @@ describe("mutation hooks", () => {
     ["useLogout", () => mutations.useLogout(), undefined],
     ["useBootstrap", () => mutations.useBootstrap(), { token: "t", email: "a@b.c", password: "secret" }],
     ["useAcquireCollection", () => mutations.useAcquireCollection("c1"), undefined],
-    [
-      "useAcquireProviderCollections",
-      () => mutations.useAcquireProviderCollections(),
-      ["c1", "c2"],
-    ],
     ["useCreateTarget", () => mutations.useCreateTarget(), { name: "List", private: false, media_type: "MOVIE" }],
     ["useCreateCollection", () => mutations.useCreateCollection(), { name: "Coll", slug: "coll" }],
     ["useUpdateCollection", () => mutations.useUpdateCollection("c1"), { name: "Coll" }],
@@ -150,6 +195,32 @@ describe("mutation hooks", () => {
         .mutateAsync(payload);
     });
     expect(apiMock).toHaveBeenCalled();
+  });
+
+  it("useAcquireProviderCollections acquisisce in sequenza e invalida anche con fallimenti parziali", async () => {
+    apiMock.mockReset();
+    apiMock
+      .mockResolvedValueOnce({ job_id: "j1", collection_id: "c1", status: "QUEUED" } as never)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ job_id: "j3", collection_id: "c3", status: "QUEUED" } as never);
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const { result } = renderHook(() => mutations.useAcquireProviderCollections(), { wrapper });
+    let outcome: Awaited<ReturnType<typeof result.current.mutateAsync>> | undefined;
+    await act(async () => {
+      outcome = await result.current.mutateAsync(["c1", "c2", "c3"]);
+    });
+    expect(apiMock).toHaveBeenCalledTimes(3);
+    expect(apiMock.mock.calls.map((call) => call[0])).toEqual([
+      "/collections/c1/acquire",
+      "/collections/c2/acquire",
+      "/collections/c3/acquire",
+    ]);
+    expect(outcome?.results).toHaveLength(2);
+    expect(outcome?.failed).toEqual([{ collectionId: "c2", message: "boom" }]);
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.collection("c1") });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.collection("c2") });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.dashboard });
+    invalidateSpy.mockRestore();
   });
 });
 
