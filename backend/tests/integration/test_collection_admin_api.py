@@ -103,6 +103,59 @@ def test_genres_and_collection_create_update(client, admin, seeded) -> None:
     assert derived.json()["filters"]["source_collection_id"] == source_id
 
 
+def test_update_clears_optional_tmdb_filters_with_explicit_null(client, admin, seeded) -> None:
+    _mark_netflix_verified()
+    source_id = _collection_id(client, "netflix-movie")
+    created = client.post(
+        "/api/collections",
+        json={
+            "media_type": "MOVIE",
+            "name": "Regola filtri svuotabili",
+            "slug": "test-filtri-svuotabili",
+            "source_key": "tmdb",
+            "kind": "CUSTOM_FILTER",
+            "source_collection_ids": [source_id],
+            "genre_ids": [28],
+            "exclude_genre_ids": [18],
+            "min_vote_average": 7.5,
+            "min_vote_count": 100,
+            "year_from": 2000,
+            "year_to": 2025,
+            "original_language": "it",
+            "description": "descrizione iniziale",
+            "monetization_type": "FLATRATE",
+        },
+        headers=admin,
+    )
+    assert created.status_code == 201, created.text
+    collection_id = created.json()["id"]
+
+    cleared = client.patch(
+        f"/api/collections/{collection_id}",
+        json={
+            "genre_ids": [],
+            "exclude_genre_ids": [],
+            "min_vote_average": None,
+            "min_vote_count": None,
+            "year_from": None,
+            "year_to": None,
+            "original_language": None,
+            "description": None,
+        },
+        headers=admin,
+    )
+    assert cleared.status_code == 200, cleared.text
+    body = cleared.json()
+    assert "min_vote_average" not in body["filters"]
+    assert "min_vote_count" not in body["filters"]
+    assert "year_from" not in body["filters"]
+    assert "year_to" not in body["filters"]
+    assert "original_language" not in body["filters"]
+    assert "with_genres" not in body["filters"]
+    assert "exclude_genres" not in body["filters"]
+    assert body["description"] is None
+
+
 def test_collection_create_rejects_unverified_provider(client, admin, seeded) -> None:
     mubi_id = _provider_id(client, "mubi")
     response = client.post(

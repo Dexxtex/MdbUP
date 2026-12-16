@@ -12,6 +12,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -58,6 +59,19 @@ _LOCAL_SORTS = {
 
 JUSTWATCH_SOURCE_KEY = "justwatch"
 TMDB_SOURCE_KEY = "tmdb"
+
+
+def _field_or_existing(payload: CollectionUpdateIn, field: str, existing: Any) -> Any:
+    """JSON merge-patch: campo assente = mantieni, campo esplicito (anche null) = applica."""
+    if field in payload.model_fields_set:
+        return getattr(payload, field)
+    return existing
+
+
+def _apply_description(collection: Collection, payload: CollectionUpdateIn) -> None:
+    if "description" in payload.model_fields_set:
+        collection.description = payload.description
+
 
 # Kinds JustWatch can serve. ``CUSTOM_FILTER`` stays a local, TMDb-driven concept.
 _JUSTWATCH_KINDS = {
@@ -747,9 +761,9 @@ def update_collection(
             media_type=media_type,
             genre_ids=genre_ids,
             exclude_genre_ids=exclude_genre_ids,
-            original_language=payload.original_language
-            if payload.original_language is not None
-            else existing_filters.get("original_language"),
+            original_language=_field_or_existing(
+                payload, "original_language", existing_filters.get("original_language")
+            ),
             local_sort_by=payload.local_sort_by
             or str(existing_filters.get("sort_by", "vote_average.desc")),
         )
@@ -759,9 +773,7 @@ def update_collection(
         collection.origin = CollectionOrigin.CUSTOM.value
         collection.date_basis = DateBasis.UNKNOWN.value
         collection.name = payload.name or collection.name
-        collection.description = (
-            payload.description if payload.description is not None else collection.description
-        )
+        _apply_description(collection, payload)
         collection.offer_types = [
             payload.monetization_type
             or str((collection.offer_types or [OfferType.FLATRATE.value])[0])
@@ -777,21 +789,17 @@ def update_collection(
             shared_snapshot_collection_id=None,
             source_collections=sources,
             exclude_genre_ids=exclude_genre_ids,
-            min_vote_average=payload.min_vote_average
-            if payload.min_vote_average is not None
-            else existing_filters.get("min_vote_average"),
-            min_vote_count=payload.min_vote_count
-            if payload.min_vote_count is not None
-            else existing_filters.get("min_vote_count"),
-            year_from=payload.year_from
-            if payload.year_from is not None
-            else existing_filters.get("year_from"),
-            year_to=payload.year_to
-            if payload.year_to is not None
-            else existing_filters.get("year_to"),
-            original_language=payload.original_language
-            if payload.original_language is not None
-            else existing_filters.get("original_language"),
+            min_vote_average=_field_or_existing(
+                payload, "min_vote_average", existing_filters.get("min_vote_average")
+            ),
+            min_vote_count=_field_or_existing(
+                payload, "min_vote_count", existing_filters.get("min_vote_count")
+            ),
+            year_from=_field_or_existing(payload, "year_from", existing_filters.get("year_from")),
+            year_to=_field_or_existing(payload, "year_to", existing_filters.get("year_to")),
+            original_language=_field_or_existing(
+                payload, "original_language", existing_filters.get("original_language")
+            ),
             local_sort_by=payload.local_sort_by
             or str(existing_filters.get("sort_by", "vote_average.desc")),
         )
@@ -835,13 +843,14 @@ def update_collection(
     window_days = payload.window_days
     if window_days is None and existing_filters.get("window_days") is not None:
         window_days = int(existing_filters["window_days"])
-    shared_snapshot_collection_id = payload.shared_snapshot_collection_id
-    if shared_snapshot_collection_id is None and existing_filters.get(
-        "shared_snapshot_collection_id"
-    ):
+    if "shared_snapshot_collection_id" in payload.model_fields_set:
+        shared_snapshot_collection_id = payload.shared_snapshot_collection_id
+    elif existing_filters.get("shared_snapshot_collection_id"):
         shared_snapshot_collection_id = uuid.UUID(
             str(existing_filters["shared_snapshot_collection_id"])
         )
+    else:
+        shared_snapshot_collection_id = None
     provider_id = collection.provider_id
     if provider_id is None:
         raise ValidationError(
@@ -874,9 +883,7 @@ def update_collection(
         )
     provider_external_id, mapping_verified = _provider_external_id(db, provider_id, media_type)
     collection.name = payload.name or collection.name
-    collection.description = (
-        payload.description if payload.description is not None else collection.description
-    )
+    _apply_description(collection, payload)
     collection.kind = kind
     collection.origin = (
         CollectionOrigin.CUSTOM.value
@@ -1080,9 +1087,9 @@ def _update_combined_collection(
         media_type=collection.media_type,
         genre_ids=genre_ids,
         exclude_genre_ids=exclude_genre_ids,
-        original_language=payload.original_language
-        if payload.original_language is not None
-        else existing_filters.get("original_language"),
+        original_language=_field_or_existing(
+            payload, "original_language", existing_filters.get("original_language")
+        ),
         local_sort_by=payload.local_sort_by
         or str(existing_filters.get("sort_by", "vote_average.desc")),
     )
@@ -1092,9 +1099,7 @@ def _update_combined_collection(
     collection.origin = CollectionOrigin.CUSTOM.value
     collection.date_basis = DateBasis.UNKNOWN.value
     collection.name = payload.name or collection.name
-    collection.description = (
-        payload.description if payload.description is not None else collection.description
-    )
+    _apply_description(collection, payload)
     collection.offer_types = [
         payload.monetization_type or str((collection.offer_types or [OfferType.FLATRATE.value])[0])
     ]
@@ -1109,19 +1114,17 @@ def _update_combined_collection(
         shared_snapshot_collection_id=None,
         source_collections=sources,
         exclude_genre_ids=exclude_genre_ids,
-        min_vote_average=payload.min_vote_average
-        if payload.min_vote_average is not None
-        else existing_filters.get("min_vote_average"),
-        min_vote_count=payload.min_vote_count
-        if payload.min_vote_count is not None
-        else existing_filters.get("min_vote_count"),
-        year_from=payload.year_from
-        if payload.year_from is not None
-        else existing_filters.get("year_from"),
-        year_to=payload.year_to if payload.year_to is not None else existing_filters.get("year_to"),
-        original_language=payload.original_language
-        if payload.original_language is not None
-        else existing_filters.get("original_language"),
+        min_vote_average=_field_or_existing(
+            payload, "min_vote_average", existing_filters.get("min_vote_average")
+        ),
+        min_vote_count=_field_or_existing(
+            payload, "min_vote_count", existing_filters.get("min_vote_count")
+        ),
+        year_from=_field_or_existing(payload, "year_from", existing_filters.get("year_from")),
+        year_to=_field_or_existing(payload, "year_to", existing_filters.get("year_to")),
+        original_language=_field_or_existing(
+            payload, "original_language", existing_filters.get("original_language")
+        ),
         local_sort_by=payload.local_sort_by
         or str(existing_filters.get("sort_by", "vote_average.desc")),
         derivation=COMBINED_DERIVATION,
@@ -1242,8 +1245,7 @@ def _update_static_collection(
         )
     if payload.name is not None:
         collection.name = payload.name
-    if payload.description is not None:
-        collection.description = payload.description
+    _apply_description(collection, payload)
     if payload.is_active is not None:
         collection.is_active = payload.is_active
     db.flush()
@@ -1407,14 +1409,10 @@ def _update_justwatch_collection(
         # Il connector ignora le categorie su novità e classifiche: non si tiene
         # registrato un filtro che non viene applicato.
         genres = []
-    year_from = (
-        payload.year_from if payload.year_from is not None else existing_filters.get("year_from")
-    )
-    year_to = payload.year_to if payload.year_to is not None else existing_filters.get("year_to")
+    year_from = _field_or_existing(payload, "year_from", existing_filters.get("year_from"))
+    year_to = _field_or_existing(payload, "year_to", existing_filters.get("year_to"))
     collection.name = payload.name or collection.name
-    collection.description = (
-        payload.description if payload.description is not None else collection.description
-    )
+    _apply_description(collection, payload)
     collection.kind = kind
     collection.origin = CollectionOrigin.AGGREGATOR.value
     collection.date_basis = DateBasis.UNKNOWN.value

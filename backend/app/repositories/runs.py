@@ -74,6 +74,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
         {
             SyncRunStatus.SUCCEEDED.value,
             SyncRunStatus.PARTIAL.value,
+            SyncRunStatus.BLOCKED.value,
             SyncRunStatus.FAILED.value,
             SyncRunStatus.CANCELLED.value,
         }
@@ -333,6 +334,16 @@ def finish_run(
     return run
 
 
+def get_operations_by_idempotency_keys(
+    db: Session, keys: Sequence[str]
+) -> dict[str, SyncOperation]:
+    unique = list(dict.fromkeys(keys))
+    if not unique:
+        return {}
+    rows = db.scalars(select(SyncOperation).where(SyncOperation.idempotency_key.in_(unique))).all()
+    return {row.idempotency_key: row for row in rows}
+
+
 def create_operation(
     db: Session,
     *,
@@ -437,7 +448,6 @@ def set_operation_status(
         SyncOperationStatus.SKIPPED.value,
     }:
         operation.finished_at = utcnow()
-    db.flush()
     return operation
 
 

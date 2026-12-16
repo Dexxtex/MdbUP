@@ -131,8 +131,10 @@ export function formStateFromCollection(collection: Collection): CollectionBuild
 /** Converte lo stato del form nell'input di `buildCollectionPayload`. */
 export function builderInputFromForm(
   form: CollectionBuilderFormState,
+  isEdit = false,
 ): CollectionBuilderInput {
   return {
+    isEdit,
     sourceKey: form.sourceKey,
     combineMode: form.combineMode,
     providerId: form.providerId,
@@ -184,12 +186,17 @@ export interface CollectionBuilderInput {
   localSortBy: string;
   windowDays: string;
   isActive: boolean;
+  /** In modifica i campi vuoti diventano null/[ ] espliciti (clear lato backend). */
+  isEdit?: boolean;
 }
 
-function optionalNumber(value: string): number | undefined {
-  if (!value.trim()) return undefined;
+function optionalNumber(
+  value: string,
+  emptyValue: number | null | undefined = undefined,
+): number | null | undefined {
+  if (!value.trim()) return emptyValue;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  return Number.isFinite(parsed) ? parsed : emptyValue;
 }
 
 /**
@@ -204,7 +211,9 @@ export function buildCollectionPayload(input: CollectionBuilderInput): Collectio
     name: input.name.trim(),
     slug: input.slug.trim(),
     kind: input.kind,
-    description: input.description.trim() || undefined,
+    description: input.isEdit
+      ? input.description.trim() || null
+      : input.description.trim() || undefined,
     is_active: input.isActive,
   };
 
@@ -246,35 +255,39 @@ export function buildCollectionPayload(input: CollectionBuilderInput): Collectio
       // Categorie della fonte, validate live dal backend: il valore è lo short
       // name. Gli anni non fanno più parte del form JustWatch (restano ai
       // filtri locali TMDb). Il connector le applica solo al catalogo.
-      ...(input.kind === "CATALOG" && input.genres.length > 0
+      ...(input.kind === "CATALOG" && (input.genres.length > 0 || input.isEdit)
         ? { genres: input.genres }
         : {}),
     };
   }
 
-  const days = optionalNumber(input.windowDays);
+  const emptyValue = input.isEdit ? null : undefined;
+  const days = optionalNumber(input.windowDays, emptyValue);
   return {
     ...identity,
     source_key: "tmdb",
     genre_ids: input.genreIds,
     monetization_type: input.offerType,
     ...(input.kind === "RECENTLY_ADDED"
-      ? { window_days: days, source_collection_id: input.sourceCollectionId }
+      ? {
+          window_days: days,
+          source_collection_id: input.sourceCollectionId || (input.isEdit ? null : undefined),
+        }
       : {}),
     ...(input.kind === "CUSTOM_FILTER"
       ? {
           source_collection_ids: input.sourceCollectionIds,
           exclude_genre_ids: input.excludeGenreIds,
-          min_vote_average: optionalNumber(input.minVoteAverage),
-          min_vote_count: optionalNumber(input.minVoteCount),
-          year_from: optionalNumber(input.yearFrom),
-          year_to: optionalNumber(input.yearTo),
-          original_language: input.originalLanguage.trim() || undefined,
+          min_vote_average: optionalNumber(input.minVoteAverage, emptyValue),
+          min_vote_count: optionalNumber(input.minVoteCount, emptyValue),
+          year_from: optionalNumber(input.yearFrom, emptyValue),
+          year_to: optionalNumber(input.yearTo, emptyValue),
+          original_language: input.originalLanguage.trim() || emptyValue,
           local_sort_by: input.localSortBy,
         }
       : {}),
-    ...(input.kind === "CATALOG" && input.sharedSnapshotId
-      ? { shared_snapshot_collection_id: input.sharedSnapshotId }
+    ...(input.kind === "CATALOG" && (input.sharedSnapshotId || input.isEdit)
+      ? { shared_snapshot_collection_id: input.sharedSnapshotId || emptyValue }
       : {}),
   };
 }

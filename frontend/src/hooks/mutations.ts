@@ -72,18 +72,19 @@ export interface CollectionUpdatePayload {
   offer_types?: OfferType[];
   genre_ids?: number[];
   exclude_genre_ids?: number[];
+  genres?: string[];
   monetization_type?: string;
-  window_days?: number;
-  source_collection_id?: string;
+  window_days?: number | null;
+  source_collection_id?: string | null;
   source_collection_ids?: string[];
-  shared_snapshot_collection_id?: string;
-  min_vote_average?: number;
-  min_vote_count?: number;
-  year_from?: number;
-  year_to?: number;
-  original_language?: string;
+  shared_snapshot_collection_id?: string | null;
+  min_vote_average?: number | null;
+  min_vote_count?: number | null;
+  year_from?: number | null;
+  year_to?: number | null;
+  original_language?: string | null;
   local_sort_by?: string;
-  description?: string;
+  description?: string | null;
   is_active?: boolean;
 }
 
@@ -374,6 +375,21 @@ export function useCancelRun(runId: string) {
       apiFetch<JobAccepted>(`/runs/${runId}/cancel`, { method: "POST" }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+/** Riprende un run PARTIAL/FAILED creando un nuovo run con la stessa regola. */
+export function useResumeRun(runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiFetch<RunAccepted>(`/runs/${runId}/resume`, { method: "POST" }),
+    onSuccess: (accepted) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(accepted.run_id) });
+      void queryClient.invalidateQueries({ queryKey: ["runs"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
     },
   });

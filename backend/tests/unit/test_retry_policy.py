@@ -28,3 +28,29 @@ def test_write_throttle_waits_when_budget_is_exhausted() -> None:
     throttle.acquire(1, sleep=sleeps.append)
     assert len(sleeps) == 1
     assert sleeps[0] > 0
+
+
+class _FakeBudgetRedis:
+    def __init__(self) -> None:
+        self.used = 0
+        self.sleeps = 0
+
+    def eval(self, script, numkeys, key, count, capacity, window):
+        count = int(count)
+        capacity = int(capacity)
+        if self.used + count > capacity:
+            return [0, 1]
+        self.used += count
+        return [1, 0]
+
+
+def test_write_throttle_uses_shared_redis_budget(monkeypatch) -> None:
+    sleeps: list[float] = []
+    fake = _FakeBudgetRedis()
+    throttle = WriteThrottle(capacity=2, window_seconds=60, redis_url="redis://example/0")
+    monkeypatch.setattr(throttle, "_redis", fake)
+    throttle.acquire(2, sleep=sleeps.append)
+    assert fake.used == 2
+    # Al terzo write il budget Redis è esaurito: aspetta e ritenta fino a 100 volte.
+    throttle.acquire(1, sleep=sleeps.append)
+    assert len(sleeps) == 100

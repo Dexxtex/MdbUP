@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.time import ensure_utc, utcnow
@@ -226,22 +226,57 @@ def _events_in_window(db: Session, *, cutoff: datetime) -> list[CatalogChange]:
     collections_by_id = {collection.id: collection for collection in collections}
     providers = {provider.id: provider for provider in providers_repo.list_providers(db)}
     sources = {source.id: source for source in sources_repo.list_sources(db)}
-    snapshots = db.scalars(
-        select(CollectionSnapshot)
-        .where(
-            CollectionSnapshot.collection_id.in_(list(collections_by_id)),
-            CollectionSnapshot.status == SnapshotStatus.COMPLETE.value,
-            CollectionSnapshot.quality == SnapshotQuality.CLEAN.value,
+    snapshot_filters = [
+        CollectionSnapshot.collection_id.in_(list(collections_by_id)),
+        CollectionSnapshot.status == SnapshotStatus.COMPLETE.value,
+        CollectionSnapshot.quality == SnapshotQuality.CLEAN.value,
+    ]
+    detected_at_expr = func.coalesce(CollectionSnapshot.finished_at, CollectionSnapshot.started_at)
+    recent = list(
+        db.scalars(
+            select(CollectionSnapshot).where(*snapshot_filters, detected_at_expr >= cutoff)
+        ).all()
+    )
+    snapshots_by_id = {snapshot.id: snapshot for snapshot in recent}
+    recent_collection_ids = {snapshot.collection_id for snapshot in recent}
+    if recent_collection_ids:
+        ranked = (
+            select(
+                CollectionSnapshot.id.label("snapshot_id"),
+                func.row_number()
+                .over(
+                    partition_by=CollectionSnapshot.collection_id,
+                    order_by=[
+                        CollectionSnapshot.started_at.desc(),
+                        CollectionSnapshot.id.desc(),
+                    ],
+                )
+                .label("rank"),
+            )
+            .where(
+                *snapshot_filters,
+                CollectionSnapshot.collection_id.in_(recent_collection_ids),
+                detected_at_expr < cutoff,
+            )
+            .subquery()
         )
-        .order_by(
-            CollectionSnapshot.collection_id,
-            CollectionSnapshot.started_at,
-            CollectionSnapshot.id,
+        predecessor_ids = list(
+            db.scalars(
+                select(CollectionSnapshot.id)
+                .join(ranked, CollectionSnapshot.id == ranked.c.snapshot_id)
+                .where(ranked.c.rank == 1)
+            ).all()
         )
-    ).all()
+        if predecessor_ids:
+            for snapshot in db.scalars(
+                select(CollectionSnapshot).where(CollectionSnapshot.id.in_(predecessor_ids))
+            ).all():
+                snapshots_by_id[snapshot.id] = snapshot
     by_collection: dict[uuid.UUID, list[CollectionSnapshot]] = defaultdict(list)
-    for snapshot in snapshots:
+    for snapshot in snapshots_by_id.values():
         by_collection[snapshot.collection_id].append(snapshot)
+    for values in by_collection.values():
+        values.sort(key=lambda snapshot: (ensure_utc(snapshot.started_at), str(snapshot.id)))
     pairs: list[tuple[Collection, CollectionSnapshot, CollectionSnapshot, datetime]] = []
     for collection_id, collection_snapshots in by_collection.items():
         collection = collections_by_id[collection_id]

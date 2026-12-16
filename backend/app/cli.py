@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app.core.config import Settings, get_settings
 from app.core.crypto import ALGORITHM, SecretCipher, build_aad
@@ -28,10 +28,20 @@ from app.core.security import (
 from app.core.time import utcnow
 from app.db.models import (
     AppUser,
+    Availability,
+    Collection,
+    CollectionSnapshot,
     Credential,
+    EpisodeEvent,
+    JobExecution,
+    Media,
     NotificationChannel,
     Provider,
+    SnapshotItem,
     Source,
+    SyncBinding,
+    SyncOperation,
+    SyncRun,
     UserSession,
 )
 from app.db.session import session_scope
@@ -72,6 +82,34 @@ __all__ = [
 def _fail(message: str) -> int:
     print(f"errore: {message}", file=sys.stderr)
     return 1
+
+
+def db_stats() -> int:
+    """Stampa conteggi e dimensioni delle tabelle calde (utile per decidere gli indici)."""
+    from app.services.system_status import storage_usage
+
+    tables = {
+        "collections": Collection,
+        "providers": Provider,
+        "snapshots": CollectionSnapshot,
+        "snapshot_items": SnapshotItem,
+        "episode_events": EpisodeEvent,
+        "media": Media,
+        "availability": Availability,
+        "bindings": SyncBinding,
+        "runs": SyncRun,
+        "operations": SyncOperation,
+        "jobs": JobExecution,
+    }
+    with session_scope() as db:
+        for label, model in tables.items():
+            total = int(db.scalar(select(func.count()).select_from(model)) or 0)
+            print(f"{label}: {total}")
+        storage = storage_usage(db)
+        print(f"database_bytes: {storage['database_bytes']}")
+        print(f"snapshot_bytes: {storage['snapshot_bytes']}")
+        print(f"run_bytes: {storage['run_bytes']}")
+    return 0
 
 
 def bootstrap_admin(
@@ -467,6 +505,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="Verifica senza scrivere nel database"
     )
 
+    subparsers.add_parser(
+        "db-stats", help="Conteggi e dimensioni delle tabelle calde (snapshot, run, media)"
+    )
     verify_backup = subparsers.add_parser(
         "backup-verify",
         help="Verifica l'ultimo backup cifrato e aggiorna BACKUP_STATUS_FILE",
@@ -491,6 +532,8 @@ def main(argv: list[str] | None = None) -> int:
             password=_read_password(args),
             token=args.token,
         )
+    if args.command == "db-stats":
+        return db_stats()
     if args.command == "seed-sources":
         return seed_sources()
     if args.command == "seed-providers":

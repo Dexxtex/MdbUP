@@ -67,6 +67,7 @@ def _build_justwatch(db: Session, settings: Settings) -> SourceConnector:
         min_interval_seconds=settings.justwatch_min_interval_ms / 1000,
         cache_ttl_seconds=settings.justwatch_cache_ttl_seconds,
         cache_max_entries=settings.justwatch_cache_max_entries,
+        redis_url=settings.redis_url,
     )
     return JustWatchConnector(client, language=settings.justwatch_language)
 

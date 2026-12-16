@@ -110,6 +110,41 @@ describe("formStateFromCollection", () => {
     expect(state.slug).toBe("netflix-it-movie");
   });
 
+  it("in modifica invia null/[] espliciti per svuotare i filtri", () => {
+    const tmdb = buildCollectionPayload(
+      input({
+        sourceKey: "tmdb",
+        kind: "CUSTOM_FILTER",
+        isEdit: true,
+        name: "Regola",
+        description: "",
+        minVoteAverage: "",
+        minVoteCount: "",
+        yearFrom: "",
+        yearTo: "",
+        originalLanguage: "",
+      }),
+    );
+    expect(tmdb.description).toBeNull();
+    expect(tmdb.min_vote_average).toBeNull();
+    expect(tmdb.min_vote_count).toBeNull();
+    expect(tmdb.year_from).toBeNull();
+    expect(tmdb.year_to).toBeNull();
+    expect(tmdb.original_language).toBeNull();
+    const catalog = buildCollectionPayload(
+      input({ sourceKey: "tmdb", kind: "CATALOG", isEdit: true, sharedSnapshotId: "" }),
+    );
+    expect(catalog.shared_snapshot_collection_id).toBeNull();
+    const justwatch = buildCollectionPayload(
+      input({ sourceKey: "justwatch", kind: "CATALOG", genres: [], isEdit: true }),
+    );
+    expect(justwatch.genres).toEqual([]);
+    const create = buildCollectionPayload(
+      input({ sourceKey: "justwatch", kind: "CATALOG", genres: [], isEdit: false }),
+    );
+    expect(create.genres).toBeUndefined();
+  });
+
   it("ricostruisce lo stesso payload dalla forma idratata", () => {
     const saved = collection({
       kind: "CUSTOM_FILTER",

@@ -53,6 +53,7 @@ class EpisodeEvent(UuidPrimaryKeyMixin, Base):
             postgresql_nulls_not_distinct=True,
         ),
         Index("episode_event_show_idx", "show_media_id", "occurred_at"),
+        Index("episode_event_snapshot_idx", "snapshot_id", "show_media_id"),
     )
 
     show_media_id: Mapped[uuid.UUID] = mapped_column(nullable=False)

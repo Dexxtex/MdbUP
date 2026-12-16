@@ -1,5 +1,7 @@
 import {
+  cloneElement,
   forwardRef,
+  isValidElement,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -137,6 +139,16 @@ export interface FieldProps {
 }
 
 export function Field({ id, label, error, hint, required, children, className }: FieldProps) {
+  const describedBy =
+    [hint && !error ? `${id}-hint` : null, error ? `${id}-error` : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const control = isValidElement<Record<string, unknown>>(children)
+    ? cloneElement(children, {
+        ...(describedBy ? { "aria-describedby": describedBy } : {}),
+        ...(error ? { "aria-invalid": true } : {}),
+      })
+    : children;
   return (
     <div className={cn("space-y-1.5", className)}>
       <label htmlFor={id} className="block text-sm font-medium text-ink">
@@ -148,7 +160,7 @@ export function Field({ id, label, error, hint, required, children, className }:
           </span>
         ) : null}
       </label>
-      {children}
+      {control}
       {hint && !error ? (
         <p id={`${id}-hint`} className="text-xs text-ink-muted">
           {hint}

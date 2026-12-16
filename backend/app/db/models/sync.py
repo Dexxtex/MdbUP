@@ -194,6 +194,9 @@ class SyncRun(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         Index("run_binding_idx", "binding_id", "created_at"),
         Index("run_notification_idx", "status", "notified_at"),
+        Index("run_created_idx", "created_at"),
+        Index("run_status_created_idx", "status", "created_at"),
+        Index("run_target_created_idx", "target_id", "created_at"),
     )
 
     binding_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
@@ -253,6 +256,7 @@ class SyncOperation(UuidPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("action = 'REORDER' OR media_id IS NOT NULL", name="media_required"),
         UniqueConstraint("run_id", "action", "media_id", name="uq_sync_operation_run_action_media"),
         Index("sync_operation_run_idx", "run_id", "status"),
+        Index("sync_operation_run_created_idx", "run_id", "created_at", "id"),
         Index("sync_operation_batch_idx", "batch_id"),
     )
 

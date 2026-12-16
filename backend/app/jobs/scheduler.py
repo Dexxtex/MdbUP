@@ -19,8 +19,10 @@ from app.core.locks import build_dispatch_lock, sweep_orphan_dispatch_locks
 from app.core.logging import get_logger
 from app.core.time import ensure_utc, utcnow
 from app.db.models import (
+    Availability,
     Collection,
     CollectionSnapshot,
+    EpisodeEvent,
     JobExecution,
     SyncBinding,
     SyncRun,
@@ -312,6 +314,8 @@ def cleanup_old_data(
     job_cutoff = moment - timedelta(days=settings.job_retention_days)
     session_cutoff = moment - timedelta(days=settings.session_retention_days)
     snapshot_cutoff = moment - timedelta(days=settings.snapshot_retention_days)
+    episode_cutoff = moment - timedelta(days=settings.episode_event_retention_days)
+    availability_cutoff = moment - timedelta(days=settings.availability_inactive_retention_days)
 
     runs_to_delete = select(SyncRun.id).where(
         or_(
@@ -356,15 +360,31 @@ def cleanup_old_data(
     items_referenced = select(CollectionSnapshot.items_from_snapshot_id).where(
         CollectionSnapshot.items_from_snapshot_id.is_not(None)
     )
-    snapshots_result = db.execute(
-        delete(CollectionSnapshot).where(
-            CollectionSnapshot.status != "RUNNING",
-            CollectionSnapshot.started_at < snapshot_cutoff,
-            CollectionSnapshot.id.not_in(referenced),
-            CollectionSnapshot.id.not_in(protected),
-            CollectionSnapshot.id.not_in(items_referenced),
+    snapshot_delete_filters = (
+        CollectionSnapshot.status != "RUNNING",
+        CollectionSnapshot.started_at < snapshot_cutoff,
+        CollectionSnapshot.id.not_in(referenced),
+        CollectionSnapshot.id.not_in(protected),
+        CollectionSnapshot.id.not_in(items_referenced),
+    )
+    snapshot_ids_to_delete = select(CollectionSnapshot.id).where(*snapshot_delete_filters)
+    episodes_result = db.execute(
+        delete(EpisodeEvent).where(
+            or_(
+                EpisodeEvent.created_at < episode_cutoff,
+                EpisodeEvent.snapshot_id.in_(snapshot_ids_to_delete),
+            )
         )
     )
+    episodes_deleted = int(getattr(episodes_result, "rowcount", 0) or 0)
+    availability_result = db.execute(
+        delete(Availability).where(
+            Availability.is_active.is_(False),
+            Availability.last_checked_at < availability_cutoff,
+        )
+    )
+    availability_deleted = int(getattr(availability_result, "rowcount", 0) or 0)
+    snapshots_result = db.execute(delete(CollectionSnapshot).where(*snapshot_delete_filters))
     snapshots_deleted = int(getattr(snapshots_result, "rowcount", 0) or 0)
     db.commit()
     result = {
@@ -372,6 +392,8 @@ def cleanup_old_data(
         "jobs_deleted": int(jobs_deleted),
         "sessions_deleted": int(sessions_deleted),
         "snapshots_deleted": int(snapshots_deleted),
+        "episodes_deleted": int(episodes_deleted),
+        "availability_deleted": int(availability_deleted),
     }
     logger.info("cleanup_old_data", **result)
     return result

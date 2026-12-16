@@ -54,6 +54,7 @@ class CollectionSnapshot(UuidPrimaryKeyMixin, Base):
             postgresql_where=text("status = 'RUNNING'"),
         ),
         Index("snapshot_collection_idx", "collection_id", "started_at"),
+        Index("snapshot_started_idx", "started_at"),
         Index("snapshot_items_source_idx", "items_from_snapshot_id"),
     )
 

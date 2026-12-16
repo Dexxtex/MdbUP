@@ -124,18 +124,15 @@ function AcquireAction({ collection }: { collection: Collection | undefined }) {
 
 function RowActions({
   row,
-  collections,
+  providerCollections,
   mediaType,
 }: {
   row: ProviderMatrixRow;
-  collections: readonly Collection[];
+  providerCollections: readonly Collection[];
   mediaType: MediaType;
 }) {
   const navigate = useNavigate();
   const provider = row.provider;
-  const providerCollections = collections.filter(
-    (collection) => collection.provider_id === provider.id,
-  );
   const justwatchCollection =
     providerCollections.find(
       (collection) =>
@@ -220,6 +217,16 @@ export function ProviderMatrix({
     () => sortProviderMatrix(filterProviderMatrix(rows, filter), sortKey, direction),
     [rows, filter, sortKey, direction],
   );
+  const collectionsByProvider = useMemo(() => {
+    const map = new Map<string, Collection[]>();
+    for (const collection of collections) {
+      if (!collection.provider_id) continue;
+      const list = map.get(collection.provider_id) ?? [];
+      list.push(collection);
+      map.set(collection.provider_id, list);
+    }
+    return map;
+  }, [collections]);
 
   const onSort = (key: ProviderMatrixSortKey) => {
     if (key === sortKey) {
@@ -355,7 +362,7 @@ export function ProviderMatrix({
                     <td className="px-3 py-3">
                       <RowActions
                         row={row}
-                        collections={collections}
+                        providerCollections={collectionsByProvider.get(row.provider.id) ?? []}
                         mediaType={mediaType}
                       />
                     </td>
@@ -399,7 +406,11 @@ export function ProviderMatrix({
                   </div>
                 </dl>
                 <div className="mt-3">
-                  <RowActions row={row} collections={collections} mediaType={mediaType} />
+                  <RowActions
+                    row={row}
+                    providerCollections={collectionsByProvider.get(row.provider.id) ?? []}
+                    mediaType={mediaType}
+                  />
                 </div>
               </li>
             ))}

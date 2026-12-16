@@ -309,6 +309,7 @@ def _justwatch_candidates(
         min_interval_seconds=settings.justwatch_min_interval_ms / 1000,
         cache_ttl_seconds=settings.justwatch_cache_ttl_seconds,
         cache_max_entries=settings.justwatch_cache_max_entries,
+        redis_url=settings.redis_url,
     )
     try:
         # Coverage gate: ``packages`` returns a fallback set even for countries

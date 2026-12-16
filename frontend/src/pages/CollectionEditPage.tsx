@@ -456,12 +456,12 @@ export default function CollectionEditPage() {
     windowDays,
     isActive,
   };
-  const currentInput = builderInputFromForm(currentForm);
+  const currentInput = builderInputFromForm(currentForm, isEdit);
   const savedForm = useMemo(
     () => (collection.data ? formStateFromCollection(collection.data) : null),
     [collection.data],
   );
-  const savedInput = savedForm ? builderInputFromForm(savedForm) : null;
+  const savedInput = savedForm ? builderInputFromForm(savedForm, isEdit) : null;
   const formDirty =
     isEdit &&
     savedInput !== null &&
@@ -930,14 +930,6 @@ export default function CollectionEditPage() {
                       <div className="space-y-1.5">
                         <p className="text-sm font-medium text-ink">Tipo</p>
                         <div className="flex flex-wrap gap-2">
-                          <ToggleChip
-                            pressed={false}
-                            disabled
-                            title="Una collezione ha un solo tipo media: Film o Serie TV."
-                            onClick={() => undefined}
-                          >
-                            Tutti
-                          </ToggleChip>
                           <ToggleChip
                             testId="media-type-MOVIE"
                             pressed={mediaType === "MOVIE"}
@@ -1753,14 +1745,6 @@ export default function CollectionEditPage() {
                 >
                   Esegui Dry-Run Completo
                 </Button>
-                <Checkbox
-                  id="sync-notification"
-                  className="mt-0"
-                  label="Invia notifica di sync completato"
-                  checked
-                  readOnly
-                  disabled
-                />
                 {matchingBinding ? (
                   <Button
                     variant="success"
@@ -1777,8 +1761,7 @@ export default function CollectionEditPage() {
                 ) : null}
               </div>
               <p className="mt-2 text-[0.66rem] text-ink-faint">
-                Le notifiche seguono i canali configurati in Impostazioni → Notifiche. Il
-                checkbox è informativo finché non esiste un canale.
+                Le notifiche di sync seguono i canali configurati in Impostazioni → Notifiche.
               </p>
               {startRun.isError && matchingBinding ? (
                 <div className="mt-3">

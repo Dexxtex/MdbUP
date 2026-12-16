@@ -134,6 +134,7 @@ def search_justwatch(
         min_interval_seconds=settings.justwatch_min_interval_ms / 1000,
         cache_ttl_seconds=settings.justwatch_cache_ttl_seconds,
         cache_max_entries=settings.justwatch_cache_max_entries,
+        redis_url=settings.redis_url,
     )
     try:
         page = client.search_titles(query, country, settings.justwatch_language, first=first)

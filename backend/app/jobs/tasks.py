@@ -419,7 +419,11 @@ def run_sync_task(
                     settings,
                     run_uuid,
                     client=client,
-                    throttle=(None if settings.app_env == "test" else sync_service.WRITE_THROTTLE),
+                    throttle=(
+                        None
+                        if settings.app_env == "test"
+                        else sync_service.build_write_throttle(settings.redis_url)
+                    ),
                 )
         except AppError as exc:
             db.rollback()

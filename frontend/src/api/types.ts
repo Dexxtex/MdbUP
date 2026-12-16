@@ -553,18 +553,18 @@ export interface CollectionCreatePayload {
   /** Categorie JustWatch (short name): solo `source_key=justwatch`. */
   genres?: string[];
   monetization_type: string;
-  window_days?: number;
-  source_collection_id?: string;
+  window_days?: number | null;
+  source_collection_id?: string | null;
   source_collection_ids?: string[];
-  shared_snapshot_collection_id?: string;
+  shared_snapshot_collection_id?: string | null;
   exclude_genre_ids?: number[];
-  min_vote_average?: number;
-  min_vote_count?: number;
-  year_from?: number;
-  year_to?: number;
-  original_language?: string;
+  min_vote_average?: number | null;
+  min_vote_count?: number | null;
+  year_from?: number | null;
+  year_to?: number | null;
+  original_language?: string | null;
   local_sort_by?: string;
-  description?: string;
+  description?: string | null;
   is_active?: boolean;
 }
 

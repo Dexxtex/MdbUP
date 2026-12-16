@@ -33,16 +33,51 @@ export function CommandPalette({
   const queryClient = useQueryClient();
   const listboxId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActive(0);
-      window.setTimeout(() => inputRef.current?.focus(), 0);
-    }
+    if (!open) return;
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    setQuery("");
+    setActive(0);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      restoreFocusRef.current?.focus?.();
+    };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onOpenChange(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusables = container.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, onOpenChange]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     if (!open) return [];
@@ -188,6 +223,7 @@ export function CommandPalette({
         onClick={() => onOpenChange(false)}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Ricerca globale e comandi"
@@ -221,6 +257,9 @@ export function CommandPalette({
             role="combobox"
             aria-expanded="true"
             aria-controls={listboxId}
+            aria-activedescendant={
+              visible[active] ? `${listboxId}-option-${active}` : undefined
+            }
             aria-autocomplete="list"
             aria-label="Cerca pagine, collezioni, binding o provider"
             placeholder="Vai a… / cerca collezione, binding, provider…"
@@ -240,6 +279,7 @@ export function CommandPalette({
             visible.map((entry, index) => (
               <li
                 key={entry.id}
+                id={`${listboxId}-option-${index}`}
                 role="option"
                 aria-selected={index === active}
                 onMouseEnter={() => setActive(index)}

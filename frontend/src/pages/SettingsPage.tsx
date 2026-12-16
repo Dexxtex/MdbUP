@@ -778,10 +778,10 @@ function MaintenancePanel() {
 export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initial = searchParams.get("tab");
-  const [tab, setTab] = useState<SettingsTab>(isSettingsTab(initial) ? initial : "credentials");
+  // Il tab deriva dall'URL: Back/Forward del browser restano sincronizzati.
+  const tab: SettingsTab = isSettingsTab(initial) ? initial : "credentials";
 
   const selectTab = (next: SettingsTab) => {
-    setTab(next);
     setSearchParams({ tab: next }, { replace: true });
   };
 

@@ -16,6 +16,7 @@ missing credential degrade the reported value instead of failing the request.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -57,6 +58,10 @@ REPORTED_RUN_STATUSES = (
 )
 WORKER_PING_TIMEOUT_SECONDS = 3.0
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+_WORKER_CACHE_TTL_SECONDS = 20.0
+_STORAGE_CACHE_TTL_SECONDS = 30.0
+_WORKER_CACHE: dict[tuple[str, str], tuple[float, bool]] = {}
+_STORAGE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 HEALTH_OK = "OK"
 HEALTH_MISSING = "MISSING_CREDENTIAL"
@@ -139,18 +144,29 @@ def queue_depths(settings: Settings) -> dict[str, int]:
 
 
 def worker_ready(settings: Settings) -> bool:
-    """Celery control ping with a short timeout; never raises if the broker is down."""
+    """Celery control ping with a short timeout; never raises if the broker is down.
+
+    The result is cached briefly because the shell hits this status on every cold
+    load and a control ping can cost hundreds of milliseconds.
+    """
     if not _broker_available(settings):
         return False
+    cache_key = (settings.celery_broker_url, settings.app_env)
+    now = time.monotonic()
+    cached = _WORKER_CACHE.get(cache_key)
+    if cached is not None and now - cached[0] < _WORKER_CACHE_TTL_SECONDS:
+        return cached[1]
     try:
         from app.jobs.celery_app import celery_app
 
         inspector = celery_app.control.inspect(timeout=WORKER_PING_TIMEOUT_SECONDS, limit=1)
         pong = inspector.ping() if inspector is not None else None
-        return bool(pong)
+        ready = bool(pong)
     except Exception as exc:  # noqa: BLE001 - broker down must not break the endpoint
         logger.warning("system_status_worker_ping_failed", error=type(exc).__name__)
-        return False
+        ready = False
+    _WORKER_CACHE[cache_key] = (now, ready)
+    return ready
 
 
 def _credential_state(db: Session, settings: Settings, kind: CredentialKind) -> str:
@@ -280,9 +296,16 @@ def storage_usage(db: Session) -> dict[str, Any]:
 
     PostgreSQL uses ``pg_total_relation_size`` (indexes and TOAST included);
     SQLite tests report database bytes and let the UI show a dash for the
-    per-table split.
+    per-table split. Results are cached briefly: the counts scan large tables
+    (especially ``snapshot_item``) and the status endpoint is polled by the UI.
     """
     bind = db.get_bind()
+    cache_url = getattr(bind, "url", None) or getattr(getattr(bind, "engine", None), "url", "")
+    cache_key = str(cache_url)
+    now = time.monotonic()
+    cached = _STORAGE_CACHE.get(cache_key)
+    if cached is not None and now - cached[0] < _STORAGE_CACHE_TTL_SECONDS:
+        return dict(cached[1])
     dialect = bind.dialect.name
     snapshot_bytes = 0
     run_bytes = 0
@@ -314,7 +337,7 @@ def storage_usage(db: Session) -> dict[str, Any]:
     snapshot_rows = int(db.scalar(select(func.count()).select_from(CollectionSnapshot)) or 0)
     snapshot_item_rows = int(db.scalar(select(func.count()).select_from(SnapshotItem)) or 0)
     run_rows = int(db.scalar(select(func.count()).select_from(SyncRun)) or 0)
-    return {
+    result = {
         "snapshot_bytes": snapshot_bytes,
         "run_bytes": run_bytes,
         "total_bytes": snapshot_bytes + run_bytes,
@@ -324,6 +347,8 @@ def storage_usage(db: Session) -> dict[str, Any]:
         "run_rows": run_rows,
         "size_supported": size_supported,
     }
+    _STORAGE_CACHE[cache_key] = (now, result)
+    return dict(result)
 
 
 def get_system_status(
@@ -466,5 +491,22 @@ def render_metrics(db: Session, settings: Settings, *, now: datetime | None = No
         "mdbup_backup_status_ok",
         "1 when the backup status file reports OK.",
         [("", 1 if backup.status == HEALTH_OK else 0)],
+    )
+    storage = storage_usage(db)
+    _metric(
+        lines,
+        "mdbup_database_bytes",
+        "Database size in bytes, when the dialect exposes it.",
+        [("", storage["database_bytes"])],
+    )
+    _metric(
+        lines,
+        "mdbup_table_rows",
+        "Row counts for the hot tables (cached briefly).",
+        [
+            (_labels(table="collection_snapshot"), storage["snapshot_rows"]),
+            (_labels(table="snapshot_item"), storage["snapshot_item_rows"]),
+            (_labels(table="sync_run"), storage["run_rows"]),
+        ],
     )
     return "\n".join(lines) + "\n"

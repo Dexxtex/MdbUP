@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, cast
 
-from sqlalchemy import select, text
+import redis
+from sqlalchemy import or_, select, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
@@ -104,12 +105,30 @@ def next_delay(
     return min(base, cap) * jitter
 
 
+_ACQUIRE_WRITE_BUDGET = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+local inc = tonumber(ARGV[1])
+local cap = tonumber(ARGV[2])
+if used + inc > cap then
+  local ttl = redis.call('TTL', KEYS[1])
+  if ttl < 0 then ttl = 0 end
+  return {0, ttl}
+end
+local new = redis.call('INCRBY', KEYS[1], inc)
+if new == inc then
+  redis.call('EXPIRE', KEYS[1], ARGV[3])
+end
+return {1, 0}
+"""
+
+
 class WriteThrottle:
     """Fixed-window write budget (240 writes per 5 minutes by default).
 
-    MDBList allows 300 writes per 5-minute window per account. The throttle
-    keeps a margin and is process-wide; a multi-worker deployment should move
-    the counter to Redis.
+    MDBList allows 300 writes per 5-minute window per account. With
+    ``redis_url`` configured the counter is shared across worker processes;
+    without it the throttle falls back to its in-process window (useful for
+    tests and single-process development).
     """
 
     def __init__(
@@ -117,15 +136,66 @@ class WriteThrottle:
         *,
         capacity: int = 240,
         window_seconds: float = 300.0,
+        redis_url: str = "",
+        namespace: str = "mdbup:write_throttle",
     ) -> None:
         self.capacity = capacity
         self.window_seconds = window_seconds
+        self._redis_url = redis_url
+        self._redis_key = namespace
+        self._redis: redis.Redis | None = None
+        self._redis_unavailable = False
         self._window_start = time.monotonic()
         self._used = 0
         self._lock = threading.Lock()
 
+    def _redis_client(self) -> redis.Redis | None:
+        if self._redis_unavailable or not self._redis_url:
+            return None
+        if self._redis is None:
+            self._redis = redis.Redis.from_url(
+                self._redis_url,
+                socket_timeout=0.5,
+                socket_connect_timeout=0.5,
+                decode_responses=True,
+            )
+        return self._redis
+
+    def _acquire_redis(self, count: int, sleep: Callable[[float], None]) -> bool:
+        client = self._redis_client()
+        if client is None:
+            return False
+        for _ in range(100):
+            try:
+                reply = cast(
+                    Any,
+                    client.eval(
+                        _ACQUIRE_WRITE_BUDGET,
+                        1,
+                        self._redis_key,
+                        str(count),
+                        str(self.capacity),
+                        str(max(1, int(self.window_seconds))),
+                    ),
+                )
+                allowed, ttl = reply[0], reply[1]
+            except redis.RedisError as exc:
+                self._redis_unavailable = True
+                logger.warning("write_throttle_redis_unavailable", error=type(exc).__name__)
+                return False
+            if int(allowed) == 1:
+                return True
+            wait = float(ttl) if float(ttl) > 0 else self.window_seconds
+            sleep(max(0.05, wait))
+        return False
+
     def acquire(self, count: int, *, sleep: Callable[[float], None] = time.sleep) -> None:
         if count <= 0:
+            return
+        if self._redis_url and self._acquire_redis(count, sleep):
+            return
+        if self._redis_url and self._redis_unavailable is False:
+            # Redis ha rifiutato il budget: non consumare anche il contatore locale.
             return
         with self._lock:
             now = time.monotonic()
@@ -142,6 +212,17 @@ class WriteThrottle:
 
 
 WRITE_THROTTLE = WriteThrottle()
+_THROTTLES: dict[str, WriteThrottle] = {}
+
+
+def build_write_throttle(redis_url: str) -> WriteThrottle:
+    if not redis_url:
+        return WRITE_THROTTLE
+    throttle = _THROTTLES.get(redis_url)
+    if throttle is None:
+        throttle = WriteThrottle(redis_url=redis_url)
+        _THROTTLES[redis_url] = throttle
+    return throttle
 
 
 @dataclass(frozen=True)
@@ -721,6 +802,12 @@ def _send_batch(
             result = client.remove_items(target.remote_list_id, movies=movies, shows=shows)
     except MdbListRateLimitError as exc:
         wait = exc.retry_after_seconds
+        logger.warning(
+            "mdblist_rate_limit",
+            wait_seconds=wait,
+            batch_size=len(batch),
+            action=action,
+        )
         if wait is not None and wait > 0:
             sleep(min(wait, MAX_RATE_LIMIT_SLEEP_SECONDS))
         retry: list[SyncOperation] = []
@@ -820,7 +907,7 @@ def _send_batch(
             duration_ms=duration_ms,
             response=result.raw,
         )
-        _reset_not_found(db, operation)
+    _adjust_not_found_flags(db, batch, increment=False)
     db.flush()
     return _BatchOutcome()
 
@@ -832,6 +919,8 @@ def _settle_batch_from_remote(
     action: str,
     remote: set[MediaKey],
 ) -> None:
+    reset_ops: list[SyncOperation] = []
+    not_found_ops: list[SyncOperation] = []
     for operation in batch:
         key = reconciliation.media_key_from_label(operation.remote_id)
         present = key in remote if key is not None else False
@@ -844,7 +933,7 @@ def _settle_batch_from_remote(
                     error_code=None,
                     reconciled=True,
                 )
-                _reset_not_found(db, operation)
+                reset_ops.append(operation)
             else:
                 runs_repo.set_operation_status(
                     db,
@@ -854,7 +943,7 @@ def _settle_batch_from_remote(
                     error_message="MDBList non riconosce questo media.",
                     reconciled=True,
                 )
-                _register_not_found(db, operation)
+                not_found_ops.append(operation)
         else:
             if not present:
                 runs_repo.set_operation_status(
@@ -873,6 +962,9 @@ def _settle_batch_from_remote(
                     error_message="L'elemento è ancora presente dopo la rimozione.",
                     reconciled=True,
                 )
+    _adjust_not_found_flags(db, reset_ops, increment=False)
+    _adjust_not_found_flags(db, not_found_ops, increment=True)
+    db.flush()
 
 
 def _fail_pending_operations(db: Session, run: SyncRun, error_code: str) -> None:
@@ -892,27 +984,27 @@ def _fail_pending_operations(db: Session, run: SyncRun, error_code: str) -> None
     db.commit()
 
 
-def _register_not_found(db: Session, operation: SyncOperation) -> None:
-    if operation.media_id is None:
+def _adjust_not_found_flags(
+    db: Session, operations: Sequence[SyncOperation], *, increment: bool
+) -> None:
+    """Aggiorna i contatori not_found con una sola query media per batch."""
+    media_ids = {operation.media_id for operation in operations if operation.media_id is not None}
+    if not media_ids:
         return
-    media = db.get(Media, operation.media_id)
-    if media is None:
-        return
-    media.not_found_count = int(media.not_found_count or 0) + 1
-    if media.not_found_count >= NOT_FOUND_SUPPRESSION_THRESHOLD:
-        media.sync_suppressed_until = utcnow() + timedelta(days=NOT_FOUND_SUPPRESSION_DAYS)
-    db.flush()
-
-
-def _reset_not_found(db: Session, operation: SyncOperation) -> None:
-    if operation.media_id is None:
-        return
-    media = db.get(Media, operation.media_id)
-    if media is None:
-        return
-    media.not_found_count = 0
-    media.sync_suppressed_until = None
-    db.flush()
+    media_by_id = media_repo.find_by_ids(db, media_ids)
+    for operation in operations:
+        if operation.media_id is None:
+            continue
+        media = media_by_id.get(operation.media_id)
+        if media is None:
+            continue
+        if increment:
+            media.not_found_count = int(media.not_found_count or 0) + 1
+            if media.not_found_count >= NOT_FOUND_SUPPRESSION_THRESHOLD:
+                media.sync_suppressed_until = utcnow() + timedelta(days=NOT_FOUND_SUPPRESSION_DAYS)
+        else:
+            media.not_found_count = 0
+            media.sync_suppressed_until = None
 
 
 def _payload_for(
@@ -931,6 +1023,69 @@ def _payload_for(
     return movies, shows
 
 
+def _resolve_missing_media_ids(
+    db: Session,
+    keys: Sequence[MediaKey],
+    remote_by_key: dict[MediaKey, MdbListListItem],
+) -> dict[MediaKey, uuid.UUID]:
+    """Risolve in blocco le chiavi non presenti nello snapshot (es. REMOVE)."""
+    unique_keys = list(dict.fromkeys(keys))
+    if not unique_keys:
+        return {}
+    media_types = {str(key.media_type) for key in unique_keys}
+    tmdb_ids = {
+        int(key.value) for key in unique_keys if key.id_type == "tmdb" and str(key.value).isdigit()
+    }
+    imdb_ids = {key.value for key in unique_keys if key.id_type == "imdb"}
+    conditions = []
+    if tmdb_ids:
+        conditions.append(Media.tmdb_id.in_(tmdb_ids))
+    if imdb_ids:
+        conditions.append(Media.imdb_id.in_(imdb_ids))
+    by_tmdb: dict[tuple[str, int], Media] = {}
+    by_imdb: dict[tuple[str, str], Media] = {}
+    if conditions:
+        rows = db.scalars(
+            select(Media).where(Media.media_type.in_(media_types), or_(*conditions))
+        ).all()
+        for existing_media_row in rows:
+            if existing_media_row.tmdb_id is not None:
+                by_tmdb[(existing_media_row.media_type, existing_media_row.tmdb_id)] = (
+                    existing_media_row
+                )
+            if existing_media_row.imdb_id:
+                by_imdb[(existing_media_row.media_type, existing_media_row.imdb_id)] = (
+                    existing_media_row
+                )
+    resolved: dict[MediaKey, uuid.UUID] = {}
+    for key in unique_keys:
+        media_type = str(key.media_type)
+        tmdb_id = int(key.value) if key.id_type == "tmdb" and str(key.value).isdigit() else None
+        imdb_id = key.value if key.id_type == "imdb" else None
+        media = by_tmdb.get((media_type, tmdb_id)) if tmdb_id is not None else None
+        if media is None and imdb_id:
+            media = by_imdb.get((media_type, imdb_id))
+        if media is None:
+            remote_item = remote_by_key.get(key)
+            media = media_repo.resolve_media(
+                db,
+                media_type=media_type,
+                tmdb_id=tmdb_id,
+                imdb_id=imdb_id,
+                title=(remote_item.title if remote_item and remote_item.title else "Senza titolo"),
+                year=remote_item.release_year if remote_item else None,
+                metadata={"source": "mdblist"},
+            )
+            if media is not None:
+                if media.tmdb_id is not None:
+                    by_tmdb[(media.media_type, media.tmdb_id)] = media
+                if media.imdb_id:
+                    by_imdb[(media.media_type, media.imdb_id)] = media
+        if media is not None:
+            resolved[key] = media.id
+    return resolved
+
+
 def _create_operations(
     db: Session,
     run: SyncRun,
@@ -946,31 +1101,48 @@ def _create_operations(
         if key is not None and key not in remote_by_key:
             remote_by_key[key] = item
 
-    operations: list[SyncOperation] = []
+    missing_keys = [
+        key
+        for action, keys in (
+            (SyncOperationAction.ADD.value, plan.to_add),
+            (SyncOperationAction.REMOVE.value, plan.to_remove),
+        )
+        for key in keys
+        if key not in source_media
+    ]
+    missing_media = _resolve_missing_media_ids(db, missing_keys, remote_by_key)
+
+    specs: list[tuple[str, uuid.UUID, str, str]] = []
     for action, keys in (
         (SyncOperationAction.ADD.value, plan.to_add),
         (SyncOperationAction.REMOVE.value, plan.to_remove),
     ):
         for key in keys:
-            media_id = source_media.get(key)
-            if media_id is None:
-                media_id = _media_id_for_key(db, key, remote_by_key.get(key))
+            media_id = source_media.get(key) or missing_media.get(key)
             if media_id is None:
                 continue
             idempotency_key = hashlib.sha256(
                 f"{run.id}|{action}|{key.label()}|{target.id}".encode()
             ).hexdigest()
-            operations.append(
-                runs_repo.create_operation(
-                    db,
-                    run_id=run.id,
-                    action=action,
-                    media_id=media_id,
-                    remote_id=key.label(),
-                    idempotency_key=idempotency_key,
-                    max_attempts=MAX_ATTEMPTS,
-                )
+            specs.append((action, media_id, key.label(), idempotency_key))
+
+    existing = runs_repo.get_operations_by_idempotency_keys(db, [spec[3] for spec in specs])
+    operations: list[SyncOperation] = []
+    for action, media_id, remote_label, idempotency_key in specs:
+        operation = existing.get(idempotency_key)
+        if operation is None:
+            operation = SyncOperation(
+                run_id=run.id,
+                action=action,
+                media_id=media_id,
+                remote_id=remote_label,
+                idempotency_key=idempotency_key,
+                status=SyncOperationStatus.PENDING.value,
+                max_attempts=MAX_ATTEMPTS,
             )
+            db.add(operation)
+            existing[idempotency_key] = operation
+        operations.append(operation)
     db.flush()
     return operations
 

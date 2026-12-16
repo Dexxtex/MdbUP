@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
-import { useApproveRun, useCancelRun } from "../hooks/mutations";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useApproveRun, useCancelRun, useResumeRun } from "../hooks/mutations";
 import { isActiveRun, isPollingRun, useRun, useRunOperations } from "../hooks/queries";
 import type { Operation, OperationStatus } from "../api/types";
 import { DataTable, type Column } from "../components/ui/data-table";
@@ -220,6 +220,8 @@ export default function RunDetailPage() {
   const operations = useRunOperations(runId, runIsPolling);
   const approve = useApproveRun(runId ?? "");
   const cancel = useCancelRun(runId ?? "");
+  const resume = useResumeRun(runId ?? "");
+  const navigate = useNavigate();
   const toast = useToast();
   const [statusFilter, setStatusFilter] = useState("");
   const [confirmingApproval, setConfirmingApproval] = useState(false);
@@ -252,6 +254,16 @@ export default function RunDetailPage() {
   const rows = (operations.data ?? []).filter(
     (operation) => !statusFilter || operation.status === statusFilter,
   );
+  const planned = counters.planned ?? 0;
+  const processed = Math.min(
+    planned,
+    (counters.applied ?? 0) +
+      (counters.skipped ?? 0) +
+      (counters.not_found ?? 0) +
+      (counters.failed ?? 0) +
+      (counters.uncertain ?? 0),
+  );
+  const progress = planned > 0 ? Math.round((processed / planned) * 100) : null;
 
   const onApprove = () => {
     approve.mutate(
@@ -313,6 +325,18 @@ export default function RunDetailPage() {
                 </Button>
               </>
             ) : null}
+            {data.status === "PARTIAL" || data.status === "FAILED" ? (
+              <Button
+                onClick={() =>
+                  resume.mutate(undefined, {
+                    onSuccess: (accepted) => navigate(`/app/runs/${accepted.run_id}`),
+                  })
+                }
+                busy={resume.isPending}
+              >
+                Riprendi run
+              </Button>
+            ) : null}
             {active && data.status !== "AWAITING_APPROVAL" ? (
               <Button variant="danger" onClick={() => cancel.mutate()} busy={cancel.isPending}>
                 Annulla
@@ -340,6 +364,11 @@ export default function RunDetailPage() {
       {cancel.isError ? (
         <div className="mb-4">
           <ErrorState error={cancel.error} />
+        </div>
+      ) : null}
+      {resume.isError ? (
+        <div className="mb-4">
+          <ErrorState error={resume.error} />
         </div>
       ) : null}
       {approve.isSuccess ? (
@@ -544,6 +573,26 @@ export default function RunDetailPage() {
 
         <Card>
           <h2 className="mb-3 text-lg font-semibold text-ink">Riepilogo</h2>
+          {progress != null ? (
+            <div className="mb-4">
+              <div className="mb-1 flex items-center justify-between text-xs text-ink-muted">
+                <span>Avanzamento operazioni</span>
+                <span className="tabular-nums">
+                  {formatNumber(processed)} / {formatNumber(planned)} · {progress}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                aria-label="Avanzamento operazioni"
+                className="h-2 overflow-hidden rounded-full bg-surface-muted"
+              >
+                <progress className="meter" value={progress} max={100} aria-hidden="true" />
+              </div>
+            </div>
+          ) : null}
           <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div>
               <dt className="text-xs uppercase tracking-wide text-ink-faint">Stato</dt>

@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     failed_run_retention_days: int = 90
     job_retention_days: int = 30
     session_retention_days: int = 7
+    episode_event_retention_days: int = 180
+    availability_inactive_retention_days: int = 180
     http_timeout_seconds: int = 20
     http_max_retries: int = 4
     http_backoff_base_ms: int = 500

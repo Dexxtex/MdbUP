@@ -30,10 +30,12 @@ import copy
 import json
 import threading
 import time
-from typing import Any
+from typing import Any, cast
 
 import httpx
+import redis
 
+from app.core.logging import get_logger
 from app.core.metrics import record_api_call, record_cache_event
 from app.core.retry import backoff_delay
 from app.domain.enums import MediaType
@@ -63,6 +65,8 @@ from app.integrations.justwatch.queries import (
     QUERY_SEASONS,
     QUERY_STREAMING_CHARTS,
 )
+
+logger = get_logger(__name__)
 
 DEFAULT_BASE_URL = "https://apis.justwatch.com/graphql"
 DEFAULT_TIMEOUT_SECONDS = 20.0
@@ -126,14 +130,71 @@ class RequestPacer:
     budget means for the remote endpoint.
     """
 
-    def __init__(self, *, monotonic=time.monotonic, sleep=time.sleep) -> None:
+    def __init__(
+        self,
+        *,
+        monotonic=time.monotonic,
+        sleep=time.sleep,
+        redis_url: str = "",
+        namespace: str = "mdbup:justwatch_pacer",
+    ) -> None:
         self._monotonic = monotonic
         self._sleep = sleep
         self._lock = threading.Lock()
         self._last_call_at: float | None = None
+        self._redis_url = redis_url
+        self._redis_key = namespace
+        self._redis: redis.Redis | None = None
+        self._redis_unavailable = False
+
+    def _redis_client(self) -> redis.Redis | None:
+        if self._redis_unavailable or not self._redis_url:
+            return None
+        if self._redis is None:
+            self._redis = redis.Redis.from_url(
+                self._redis_url,
+                socket_timeout=0.5,
+                socket_connect_timeout=0.5,
+                decode_responses=True,
+            )
+        return self._redis
+
+    def _wait_redis(self, min_interval_seconds: float) -> bool:
+        client = self._redis_client()
+        if client is None:
+            return False
+        interval_ms = max(1, int(round(min_interval_seconds * 1000)))
+        for _ in range(100):
+            try:
+                reply = cast(
+                    Any,
+                    client.eval(
+                        "local t = redis.call('TIME') "
+                        "local now_ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000) "
+                        "local next_at = tonumber(redis.call('GET', KEYS[1]) or '0') "
+                        "local interval = tonumber(ARGV[1]) "
+                        "if now_ms < next_at then return next_at - now_ms end "
+                        "redis.call('SET', KEYS[1], now_ms + interval, 'PX', interval + 1000) "
+                        "return 0",
+                        1,
+                        self._redis_key,
+                        str(interval_ms),
+                    ),
+                )
+                wait_ms = int(reply)
+            except redis.RedisError as exc:
+                self._redis_unavailable = True
+                logger.warning("justwatch_pacer_redis_unavailable", error=type(exc).__name__)
+                return False
+            if wait_ms <= 0:
+                return True
+            self._sleep(wait_ms / 1000.0)
+        return True
 
     def wait(self, min_interval_seconds: float) -> None:
         if min_interval_seconds <= 0:
+            return
+        if self._redis_url and self._wait_redis(min_interval_seconds):
             return
         with self._lock:
             if self._last_call_at is not None:
@@ -145,6 +206,15 @@ class RequestPacer:
 
 # One pacer per process: every client built by the registry shares it.
 _PROCESS_PACER = RequestPacer()
+_REDIS_PACERS: dict[str, RequestPacer] = {}
+
+
+def _shared_redis_pacer(redis_url: str) -> RequestPacer:
+    pacer = _REDIS_PACERS.get(redis_url)
+    if pacer is None:
+        pacer = RequestPacer(redis_url=redis_url)
+        _REDIS_PACERS[redis_url] = pacer
+    return pacer
 
 
 class ResponseCache:
@@ -314,6 +384,7 @@ class JustWatchClient:
         cache_ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS,
         cache_max_entries: int = DEFAULT_CACHE_MAX_ENTRIES,
         client: httpx.Client | None = None,
+        redis_url: str = "",
         sleep=time.sleep,
         monotonic=time.monotonic,
     ) -> None:
@@ -327,12 +398,11 @@ class JustWatchClient:
         self._sleep = sleep
         self._monotonic = monotonic
         # Callers injecting a clock/sleep (tests) get their own pacer; the real
-        # worker uses the process-wide one so concurrent clients share it.
-        self._pacer = (
-            _PROCESS_PACER
-            if sleep is time.sleep and monotonic is time.monotonic
-            else RequestPacer(monotonic=monotonic, sleep=sleep)
-        )
+        # worker shares the Redis pacer when configured, otherwise the process one.
+        if sleep is time.sleep and monotonic is time.monotonic:
+            self._pacer = _shared_redis_pacer(redis_url) if redis_url else _PROCESS_PACER
+        else:
+            self._pacer = RequestPacer(monotonic=monotonic, sleep=sleep)
         self.cache = ResponseCache(
             ttl_seconds=cache_ttl_seconds,
             max_entries=cache_max_entries,
