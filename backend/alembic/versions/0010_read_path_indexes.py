@@ -10,6 +10,7 @@ retention cleanup) without changing any column or constraint.
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0010_read_path_indexes"
@@ -31,11 +32,22 @@ INDEXES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+def _has_index(bind: sa.engine.Connection, table: str, name: str) -> bool:
+    return name in {index["name"] for index in sa.inspect(bind).get_indexes(table)}
+
+
 def upgrade() -> None:
+    # 0001_initial uses Base.metadata.create_all with the *current* models, so a
+    # fresh database already ships these model indexes. Create only the ones
+    # missing on databases created before the model change (idempotent).
+    bind = op.get_bind()
     for name, table, columns in INDEXES:
-        op.create_index(name, table, list(columns), unique=False)
+        if not _has_index(bind, table, name):
+            op.create_index(name, table, list(columns), unique=False)
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
     for name, table, _columns in reversed(INDEXES):
-        op.drop_index(name, table_name=table)
+        if _has_index(bind, table, name):
+            op.drop_index(name, table_name=table)
